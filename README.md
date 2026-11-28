@@ -25,7 +25,7 @@ Antigravity CLI (`agy`), [Pi](https://github.com/badlogic/pi-mono) and
 | Skill | [rex-sidecar-task-list](#rex-sidecar-task-list) | Claude keeps your task list in step with the work you do together | Plugin 0.2.0 |
 | Skill | [rex-hub](#rex-hub-skill) | Your agent runs other agents through rex-hub instead of a blind shell command | Plugin 0.1.0 |
 | Skill | [rex-flow](#rex-flow) | Brainstorm, plan, run plans with parallel subagents, review PRs and cut releases, with external reviews in Hub | Plugin 0.1.0 |
-| Skill | [rex-skill-eval](#rex-skill-eval) | One short line naming the skills that match your prompt | Plugin 0.1.0 |
+| Hook | [rex-skill-eval](#rex-skill-eval) | One short line naming the skills that match your prompt | Plugin 0.1.0 |
 
 **Contents:** [Extensions](#extensions) · [Skills](#skills) ·
 [Install](#install) · [Update](#update) · [Requirements](#requirements) ·
@@ -295,6 +295,8 @@ limits](agents/README.md) for session discovery and agent-specific behavior.
 | The Search Panel | [`fzf`](https://github.com/junegunn/fzf) (`brew install fzf`), and `jq` |
 | rex-hub | The CLI of each agent you delegate to, on your login shell's `PATH` |
 | PR scope and PR titles | [`gh`](https://cli.github.com), signed in (`brew install gh`, `gh auth login`) |
+| rex-flow | `git`, `jq` and the reviewer agent's CLI; `gh` signed in for review-pr and release |
+| rex-skill-eval | `jq` |
 
 Install the CLI for each agent you use. The remaining dependencies apply to
 the named features; you can leave out tools for features you don't need.
@@ -369,11 +371,16 @@ of running programs. rex-resume, and rex-sidecar and
 rex-crab-pond for Codex and OpenCode, also read the command lines of programs, and the
 sidecar reads which files an agy process has open, to find its conversation.
 No AI is
-involved.
+involved, apart from rex-flow below.
 
-Nothing is sent anywhere, with two exceptions you choose: the Google Tasks tab
+Apart from rex-flow, nothing is sent anywhere, with two exceptions you choose: the Google Tasks tab
 talks to Google's Tasks API, and the PR scope and titles ask GitHub through
 `gh`. Reminders stay on your Mac, apart from Apple's own sync.
+
+rex-flow hands your code and plans to the reviewer agent you choose, which talks to its own provider, and
+posts PR reviews, comments and releases through `gh` only after you confirm.
+rex-skill-eval keeps a word index of your skills, `index-<session>.tsv`, in its
+plugin data folder.
 
 ## Repository layout
 

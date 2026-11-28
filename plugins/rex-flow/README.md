@@ -154,7 +154,9 @@ reviewer reads the code itself.
 - **Elsewhere, or with `use_hub=off`:** the agent's CLI in print mode:
   `agy -p`, `codex exec`, `claude -p`, `pi -p` or `opencode run`.
 
-A review times out after 900 seconds. A review that didn't run is reported
+A review times out after 900 seconds (`REVIEW_TIMEOUT`). With
+`use_hub=auto`, the CLI fallback gets its own 900 seconds, so a Hub run that
+fails late can make a review take up to twice that. A review that didn't run is reported
 as "External review didn't run: <reason>" and is never counted as clean.
 The skill goes on with Claude's reviews.
 
