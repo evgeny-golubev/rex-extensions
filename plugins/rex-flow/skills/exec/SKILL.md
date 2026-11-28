@@ -46,7 +46,24 @@ Keep every `[decision]` and `[deviation]` line the workers report, with its task
 
 ## 3. Reviews
 
-Runs after all tasks are done and before the finish. To be filled in (review phases 1–4).
+Runs after all tasks are done and before the finish. The diff is always `git diff <default>...HEAD` (`<default>` from Start step 3); prompts name that command and never paste the diff. Announce each phase as `--- Review phase N: <name> ---`.
+
+**Reviewer.** A `rex-flow:reviewer` agent whose prompt names the focus file `${CLAUDE_PLUGIN_ROOT}/references/focus/<focus>.md`, the diff command and the plan path.
+
+**External.** Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/prompts/external-review.md`, replace `{{DIFF_COMMAND}}`, `{{PLAN_FILE}}`, `{{FOCUS}}` (`comprehensive`) and `{{PREVIOUS}}` (`none`, or the last fixer's FIXED/REJECTED), and save it with the Write tool as `/tmp/rex-flow-external-review-<name>.md` (`<name>` as in Start step 3). Never put the prompt in a shell command. Run with Bash, `run_in_background: true`:
+`"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-external-review-<name>.md`
+Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto` instead. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it. A failed external review is never a clean one.
+
+**Fixer.** A `rex-flow:fixer` agent whose prompt holds the full findings (never summarized or filtered: the fixer decides what's real), the plan path and the test command, and tells it to commit its fixes as `fix: <what>`, staging only the files it changed by explicit path, never with `--no-verify`. Show its FIXED and REJECTED lists. Then run `git status --porcelain`; if it shows paths, warn that they're uncommitted and missing from the diff the next review sees.
+
+Phases:
+
+1. **Comprehensive.** In ONE message, start five reviewers (focus `quality`, `implementation`, `testing`, `simplification`, `documentation`) and the external review. Collect every finding. None → "Phase 1: clean". Else run the fixer, then critical re-checks: two reviewers (focus `critical`) → fixer, until they find nothing or after 3 loops.
+2. **Smells.** One reviewer (focus `smells`) → fixer if it found anything.
+3. **External adversarial.** The external review alone, up to 3 loops, each with the previous loop's fixer results in `{{PREVIOUS}}`. After each loop with findings, run the fixer. Stop when a loop has no CRITICAL or MAJOR finding (minor-only findings still get that loop's fixer pass), or when the review didn't run.
+4. **Critical.** Two reviewers (focus `critical`) → fixer if they found anything. One pass.
+
+Delete `/tmp/rex-flow-external-review-<name>.md` when the phases are done.
 
 ## 4. Finish
 
