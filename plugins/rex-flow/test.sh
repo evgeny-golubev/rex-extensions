@@ -1,0 +1,227 @@
+#!/bin/sh
+# Tests for scripts/review-with.sh with fake rex and agent CLIs on PATH.
+# shellcheck disable=SC2016
+set -u
+
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/scripts/review-with.sh"
+T=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$T"' EXIT
+FAILED=0
+
+mkdir -p "$T/bin" "$T/nobin"
+printf 'Review the diff from git diff main...HEAD\n' >"$T/prompt"
+
+# Fake rex: FAKE_HUB=up|down, FAKE_RUN=ok|fail, FAKE_FINAL=end status,
+# FAKE_RUNNING=number of hub_status polls that still say running.
+cat >"$T/bin/rex" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE_DIR/rex.log"
+shift
+action=$1
+shift
+case $action in
+hub_status)
+	[ "${FAKE_HUB:-up}" = up ] || { echo "hub_status is not registered" >&2; exit 1; }
+	if [ $# -eq 0 ]; then echo '{"runs":[]}'; exit 0; fi
+	n=$(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0)
+	echo $((n + 1)) >"$FAKE_DIR/polls"
+	if [ "$n" -lt "${FAKE_RUNNING:-0}" ]; then
+		echo '{"id":"agy-1","status":"running"}'
+	else
+		printf '{"id":"agy-1","status":"%s"}\n' "${FAKE_FINAL:-done}"
+	fi
+	;;
+hub_run)
+	[ "${FAKE_RUN:-ok}" = ok ] || { echo "hub_run: could not open floating layer" >&2; exit 1; }
+	for a in "$@"; do
+		case $a in task=*) printf '%s' "${a#task=}" >"$FAKE_DIR/task" ;; esac
+	done
+	echo '{"id":"agy-1","status":"running"}'
+	;;
+hub_read)
+	/usr/bin/jq -n --arg o "$(cat "$FAKE_DIR/hub-out")" '{id:"agy-1",output:$o}'
+	;;
+hub_stop) echo '{"id":"agy-1","status":"stopped"}' ;;
+esac
+EOF
+
+# Fake agent CLI: prints $FAKE_DIR/agy-out and $FAKE_DIR/agy-err, sleeps FAKE_SLEEP.
+cat >"$T/bin/agy" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE_DIR/agy.log"
+[ -f "$FAKE_DIR/agy-err" ] && cat "$FAKE_DIR/agy-err" >&2
+[ "${FAKE_SLEEP:-0}" -gt 0 ] && exec sleep "$FAKE_SLEEP"
+[ -f "$FAKE_DIR/agy-out" ] && cat "$FAKE_DIR/agy-out"
+exit "${FAKE_RC:-0}"
+EOF
+chmod +x "$T/bin/rex" "$T/bin/agy"
+
+# Each case gets fresh state; run_case <use_hub> [agent] runs the script.
+reset() {
+	rm -rf "$T/state"
+	mkdir -p "$T/state"
+	unset FAKE_HUB FAKE_RUN FAKE_FINAL FAKE_RUNNING FAKE_SLEEP FAKE_RC REX_BLOCK
+	export FAKE_DIR="$T/state" REVIEW_POLL=0 REVIEW_TIMEOUT=30
+	BINDIR=$T/bin
+}
+
+run_case() {
+	(cd "$T/state" && PATH="$BINDIR:/usr/bin:/bin" sh "$SCRIPT" "${2:-agy}" "$1" "$T/prompt" \
+		>"$T/state/stdout" 2>"$T/state/stderr")
+	RC=$?
+}
+
+check() {
+	if eval "$2"; then
+		echo "ok - $1"
+	else
+		echo "FAIL - $1 (rc=$RC)"
+		sed 's/^/    stdout: /' "$T/state/stdout"
+		sed 's/^/    stderr: /' "$T/state/stderr"
+		FAILED=1
+	fi
+}
+
+out_has() { grep -q "$1" "$T/state/stdout"; }
+err_has() { grep -q "$1" "$T/state/stderr"; }
+log_has() { grep -q "$1" "$T/state/$2.log" 2>/dev/null; }
+
+reset
+export REX_BLOCK=block:1
+echo 'MAJOR a.go:3 — hub finding — fix' >"$T/state/hub-out"
+FAKE_RUNNING=2 run_case auto
+check "auto with Hub up uses Hub and prints its review" \
+	'[ $RC -eq 0 ] && out_has "hub finding" && ! log_has . agy && grep -q "git diff main...HEAD" "$T/state/task"'
+check "hub_run gets the working dir, wait=false and the timeout" \
+	'log_has "cwd=$T/state wait=false timeout=30" rex'
+
+reset
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case auto
+check "auto without REX_BLOCK uses the CLI" \
+	'[ $RC -eq 0 ] && out_has "cli finding" && ! log_has . rex && log_has "^-p Review the diff" agy'
+
+reset
+export REX_BLOCK=block:1 FAKE_HUB=down
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case auto
+check "auto with Hub not registered uses the CLI" \
+	'[ $RC -eq 0 ] && out_has "cli finding" && ! log_has hub_run rex'
+
+reset
+export REX_BLOCK=block:1
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case off
+check "use_hub=off uses the CLI even with Hub up" \
+	'[ $RC -eq 0 ] && out_has "cli finding" && ! log_has . rex'
+
+reset
+export FAKE_RUN=fail
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case on
+check "use_hub=on with hub_run failing exits 3" \
+	'[ $RC -eq 3 ] && err_has "hub_run failed: hub_run: could not open floating layer" && ! log_has . agy'
+
+reset
+BINDIR=$T/nobin
+run_case on
+check "use_hub=on without rex exits 3" '[ $RC -eq 3 ] && err_has "rex is not installed"'
+
+reset
+export REX_BLOCK=block:1 FAKE_FINAL=failed
+echo 'Error: permission denied for command(git)' >"$T/state/hub-out"
+echo 'NO ISSUES FOUND' >"$T/state/agy-out"
+run_case auto
+check "Hub failed in auto falls back to the CLI once" \
+	'[ $RC -eq 0 ] && out_has "NO ISSUES FOUND" && [ "$(wc -l <"$T/state/agy.log")" -eq 1 ] && err_has "agy-1 failed: Error: permission denied"'
+check "Hub stderr is never printed as the review" '! out_has "permission denied"'
+
+reset
+export FAKE_FINAL=failed
+echo 'CRITICAL x.go:1 — looks like a finding — fix' >"$T/state/hub-out"
+run_case on
+check "Hub failed with use_hub=on exits 3 without printing its output" \
+	'[ $RC -eq 3 ] && ! out_has . && err_has "agy-1 failed" && ! log_has . agy'
+
+reset
+export FAKE_FINAL=stopped
+: >"$T/state/hub-out"
+run_case on
+check "Hub stopped with use_hub=on exits 3" '[ $RC -eq 3 ] && err_has "agy-1 stopped"'
+
+reset
+export REX_BLOCK=block:1 FAKE_FINAL=timeout
+: >"$T/state/hub-out"
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case auto
+check "Hub's own timeout exits 4 without a CLI run" '[ $RC -eq 4 ] && err_has "timed out" && ! log_has . agy'
+
+reset
+export FAKE_RUNNING=1000 REVIEW_TIMEOUT=1 REVIEW_POLL=1
+run_case on
+check "Hub run still going after the timeout is stopped, exit 4" \
+	'[ $RC -eq 4 ] && log_has "hub_stop id=agy-1" rex'
+
+reset
+export FAKE_RUNNING=1000 REVIEW_POLL=1
+(cd "$T/state" && PATH="$BINDIR:/usr/bin:/bin" exec sh "$SCRIPT" agy on "$T/prompt" \
+	>"$T/state/stdout" 2>"$T/state/stderr") &
+pid=$!
+i=0
+until log_has "hub_status id=agy-1" rex || [ $i -ge 50 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+kill -TERM "$pid"
+wait "$pid"
+RC=$?
+check "an interrupt stops the Hub run" '[ $RC -eq 130 ] && log_has "hub_stop id=agy-1" rex'
+
+reset
+export REVIEW_TIMEOUT=1 FAKE_SLEEP=5
+echo 'still thinking' >"$T/state/agy-err"
+run_case off
+check "CLI timeout exits 4 with the last stderr line" '[ $RC -eq 4 ] && err_has "timed out after 1s: still thinking"'
+
+reset
+printf 'Loading\nError: command(git diff) is not allowed in print mode\n' >"$T/state/agy-err"
+run_case off
+check "empty output exits 5 with the last stderr line" \
+	'[ $RC -eq 5 ] && err_has "empty output: Error: command(git diff) is not allowed"'
+
+reset
+echo 'The code looks fine to me.' >"$T/state/agy-out"
+run_case off
+check "output without findings or marker exits 5" '[ $RC -eq 5 ] && err_has "no findings" && ! out_has .'
+
+reset
+export FAKE_RC=1
+echo 'boom' >"$T/state/agy-err"
+run_case off
+check "agent failing with no review exits 5" '[ $RC -eq 5 ] && err_has "exited with 1: boom"'
+
+reset
+run_case off codex
+check "missing agent exits 2" '[ $RC -eq 2 ] && err_has "codex is not installed"'
+
+reset
+run_case off gemini
+check "unknown agent exits 2" '[ $RC -eq 2 ] && err_has "unknown agent"'
+
+reset
+run_case maybe
+check "bad use_hub exits 1" '[ $RC -eq 1 ]'
+
+reset
+printf '## Review\n\n- **CRITICAL** file:1 — broken — fix it\n' >"$T/state/agy-out"
+run_case off
+check "markdown-decorated findings are accepted" '[ $RC -eq 0 ] && out_has "\*\*CRITICAL\*\*"'
+
+reset
+export REX_BLOCK=block:1
+printf '1. `MAJOR` b.go:2 — slow — cache it\n' >"$T/state/hub-out"
+run_case auto
+check "markdown-decorated Hub findings are accepted" '[ $RC -eq 0 ] && out_has "MAJOR"'
+
+[ "$FAILED" -eq 0 ] || { echo "some tests failed"; exit 1; }
+echo "all tests passed"

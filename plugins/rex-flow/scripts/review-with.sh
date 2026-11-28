@@ -1,0 +1,154 @@
+#!/bin/sh
+# Runs one external review and prints the agent's findings:
+#   review-with.sh <agent> <use_hub> <prompt-file>
+# agent: agy|codex|claude|pi|opencode; use_hub: auto|on|off.
+# Exit: 0 review printed, 1 usage, 2 agent missing or unknown, 3 Hub failed
+# (use_hub=on), 4 timeout, 5 empty or invalid output. Reason on stderr.
+# shellcheck disable=SC1010,SC2329
+set -u
+
+AGENT=${1:-}
+USE_HUB=${2:-}
+PROMPT_FILE=${3:-}
+TIMEOUT=${REVIEW_TIMEOUT:-900}
+POLL=${REVIEW_POLL:-10}
+JQ=$(command -v jq || echo /usr/bin/jq)
+
+WORK=$(mktemp -d) || exit 1
+HUB_ID=
+CLI_PID=
+REASON=
+
+fail() {
+	printf 'review-with: %s\n' "$1" >&2
+	exit "$2"
+}
+
+last_line() {
+	[ -f "$1" ] && sed '/^[[:space:]]*$/d' "$1" | tail -n 1
+}
+
+with_last() {
+	line=$(last_line "$2")
+	if [ -n "$line" ]; then
+		printf '%s: %s' "$1" "$line"
+	else
+		printf '%s' "$1"
+	fi
+}
+
+hub_stop() {
+	[ -n "$HUB_ID" ] && rex do hub_stop id="$HUB_ID" >/dev/null 2>&1
+	HUB_ID=
+}
+
+cleanup() {
+	[ -n "$CLI_PID" ] && kill "$CLI_PID" 2>/dev/null
+	rm -rf "$WORK"
+}
+
+trap cleanup EXIT
+trap 'hub_stop; cleanup; trap - EXIT; exit 130' INT TERM HUP
+
+[ $# -eq 3 ] || fail "usage: review-with.sh <agent> <use_hub> <prompt-file>" 1
+[ -r "$PROMPT_FILE" ] || fail "cannot read prompt file $PROMPT_FILE" 1
+case $USE_HUB in auto | on | off) ;; *) fail "use_hub must be auto, on or off, got '$USE_HUB'" 1 ;; esac
+case $AGENT in agy | codex | claude | pi | opencode) ;; *) fail "unknown agent '$AGENT'" 2 ;; esac
+
+valid_review() {
+	[ -s "$1" ] && grep -Eq 'CRITICAL|MAJOR|MINOR|NO ISSUES FOUND' "$1"
+}
+
+print_review() {
+	if valid_review "$1"; then
+		cat "$1"
+		exit 0
+	fi
+	if [ -s "$1" ]; then
+		fail "$(with_last "$AGENT gave no findings and no NO ISSUES FOUND" "$2")" 5
+	fi
+	fail "$(with_last "$AGENT gave empty output" "$2")" 5
+}
+
+run_cli() {
+	command -v "$AGENT" >/dev/null 2>&1 || fail "$AGENT is not installed" 2
+	prompt=$(cat "$PROMPT_FILE")
+	case $AGENT in
+	agy) set -- agy -p "$prompt" ;;
+	codex) set -- codex exec "$prompt" ;;
+	claude) set -- claude -p "$prompt" ;;
+	pi) set -- pi -p "$prompt" ;;
+	opencode) set -- opencode run "$prompt" ;;
+	esac
+	"$@" </dev/null >"$WORK/out" 2>"$WORK/err" &
+	CLI_PID=$!
+	elapsed=0
+	while kill -0 "$CLI_PID" 2>/dev/null; do
+		if [ "$elapsed" -ge "$TIMEOUT" ]; then
+			kill "$CLI_PID" 2>/dev/null
+			CLI_PID=
+			fail "$(with_last "$AGENT timed out after ${TIMEOUT}s" "$WORK/err")" 4
+		fi
+		sleep 1
+		elapsed=$((elapsed + 1))
+	done
+	wait "$CLI_PID"
+	rc=$?
+	CLI_PID=
+	if [ "$rc" -ne 0 ] && ! valid_review "$WORK/out"; then
+		fail "$(with_last "$AGENT exited with $rc" "$WORK/err")" 5
+	fi
+	print_review "$WORK/out" "$WORK/err"
+}
+
+hub_available() {
+	[ -n "${REX_BLOCK:-}" ] && command -v rex >/dev/null 2>&1 &&
+		rex do hub_status >/dev/null 2>&1
+}
+
+# Exits on a review or a timeout; otherwise sets REASON for the failure.
+run_hub() {
+	if ! rex do hub_run agent="$AGENT" task="$(cat "$PROMPT_FILE")" cwd="$PWD" \
+		wait=false timeout="$TIMEOUT" >"$WORK/run" 2>"$WORK/run.err"; then
+		REASON=$(with_last "hub_run failed" "$WORK/run.err")
+		return
+	fi
+	HUB_ID=$("$JQ" -r '.id // empty' "$WORK/run" 2>/dev/null)
+	if [ -z "$HUB_ID" ]; then
+		REASON="hub_run returned no run id"
+		return
+	fi
+	deadline=$(($(date +%s) + TIMEOUT + POLL))
+	while :; do
+		rex do hub_status id="$HUB_ID" >"$WORK/status" 2>/dev/null
+		status=$("$JQ" -r '.status // empty' "$WORK/status" 2>/dev/null)
+		[ "$status" = running ] || break
+		if [ "$(date +%s)" -ge "$deadline" ]; then
+			hub_stop
+			fail "Hub run of $AGENT still running after ${TIMEOUT}s, stopped it" 4
+		fi
+		sleep "$POLL"
+	done
+	id=$HUB_ID
+	HUB_ID=
+	rex do hub_read id="$id" >"$WORK/read" 2>/dev/null
+	"$JQ" -r '.output // empty' "$WORK/read" >"$WORK/hub-out" 2>/dev/null
+	case $status in
+	done) print_review "$WORK/hub-out" /dev/null ;;
+	timeout) fail "Hub run $id of $AGENT timed out after ${TIMEOUT}s" 4 ;;
+	esac
+	REASON=$(with_last "Hub run $id ${status:-lost its status}" "$WORK/hub-out")
+}
+
+if [ "$USE_HUB" = on ]; then
+	command -v rex >/dev/null 2>&1 || fail "use_hub=on but rex is not installed" 3
+	run_hub
+	fail "$REASON" 3
+fi
+
+if [ "$USE_HUB" = auto ] && hub_available; then
+	run_hub
+	printf 'review-with: %s; running the %s CLI instead\n' "$REASON" "$AGENT" >&2
+fi
+
+run_cli
