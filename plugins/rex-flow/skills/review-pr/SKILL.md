@@ -11,11 +11,11 @@ Review a PR or answer an issue, then draft a comment for the user. Nothing is ev
 
 ## 1. Fetch
 
-1. **Target.** From `$ARGUMENTS` take the number. A URL with `/pull/` is a PR, `/issues/` is an issue; for a bare number, `gh pr view <N> --json number` succeeding means a PR, else it's an issue. When the URL's `owner/repo` isn't this repo's (`gh repo view --json nameWithOwner`), pass `-R owner/repo` to every `gh` call and use Quick mode.
+1. **Target.** From `$ARGUMENTS` take the number. A URL with `/pull/` is a PR, `/issues/` is an issue; for a bare number, `gh pr view <N> --json number` succeeding means a PR, else it's an issue. When the URL's `owner/repo` isn't this repo's (`gh repo view --json nameWithOwner`), pass `-R owner/repo` to every `gh pr` and `gh issue` call (`gh api` has no `-R`: its paths below always name `<owner>/<repo>`) and use Quick mode.
 2. **Issue:** `gh issue view <N> --json title,body,author,state,labels,comments`. Read the thread, and the code it talks about when that helps the answer. Draft a reply (section 3) and skip section 2.
 3. **PR:**
    - `gh pr view <N> --json title,body,author,baseRefName,headRefName,headRefOid,additions,deletions,files,comments,reviews,mergeable,mergeStateStatus,statusCheckRollup`
-   - inline review comments: `gh api repos/{owner}/{repo}/pulls/<N>/comments --jq '.[] | "[\(.user.login) on \(.path):\(.line // .original_line)] \(.body)"'`
+   - inline review comments: `gh api repos/<owner>/<repo>/pulls/<N>/comments --jq '.[] | "[\(.user.login) on \(.path):\(.line // .original_line)] \(.body)"'`
    - `gh pr diff <N>`
    Note what others already raised, so the draft doesn't repeat it, and any failing checks or merge conflicts.
 

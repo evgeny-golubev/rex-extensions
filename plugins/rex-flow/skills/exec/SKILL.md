@@ -18,7 +18,7 @@ The plan's checkboxes are the only state. A stopped run is resumed by running `/
 3. **Branch.** `<name>` is the plan's file name without `.md` and the date prefix (`20260329-auth-fix.md` → `auth-fix`). Find the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, minus `origin/`; else `main` or `master`, whichever exists).
    - On the default branch: if the user asked for a worktree, call EnterWorktree with `<name>`, then `git branch -m <name>` inside it; else `git checkout <name>` when that branch exists (a resumed run), or `git checkout -b <name>`.
    - On another branch: stay there.
-4. **Test command.** Take it from the plan (Testing section or run-tests items), else CLAUDE.md, else the project's usual one (`Makefile`, `package.json`, `go test ./...`). Note it, or note that there is none.
+4. **Test command.** Take it from the plan (Testing section or run-tests items), else CLAUDE.md, else the project's usual one (`Makefile`, `package.json`, `go test ./...`). Note it, or note that there is none. Run it once and note the tests that already fail.
 
 ## 2. Wave loop
 
@@ -34,7 +34,7 @@ Repeat until no task has an unchecked box, at most 50 waves. At 50, stop and rep
    - the test command, or that none is known;
    - that it must not edit the plan or commit;
    - when the wave has more than one task: that other workers change other files at the same time, so it runs only the tests for its own files and never edits outside `**Files:**`. Step 4 runs the full suite.
-4. **Check.** When all workers are back, run the tests once. A task failed if its worker reported failure or open items, or the failing tests are in its files.
+4. **Check.** When all workers are back, run the tests once. A task failed if its worker reported failure or open items, or new failing tests (not failing at Start) are in its files. New failures outside every task's files fail the whole wave; its retries (step 7) run one at a time.
 5. **Commit each task that passed**, one at a time in plan order:
    - tick its boxes in the plan;
    - `git add` only its `**Files:**` (for a task without `**Files:**`, the files its worker reported changing) and the plan;
