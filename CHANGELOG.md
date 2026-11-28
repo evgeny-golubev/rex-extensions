@@ -3,6 +3,33 @@
 Releases are tagged `vX.Y.Z` on GitHub. The skills keep their own versions,
 in each plugin's `plugin.json`.
 
+## Unreleased
+
+Two new plugins replace umputun's cc-thingz workflow plugins with smaller
+ones: rex-flow for the brainstorm-to-release loop, and rex-skill-eval for
+skill hints.
+
+### rex-flow (new)
+
+- **Five skills:** `brainstorm`, `plan`, `exec`, `review-pr` and `release`,
+  in place of cc-thingz `brainstorm`, `planning`, `review` and
+  `release-tools`. Uninstall those so requests don't start two skills.
+- **Parallel plans:** exec runs tasks whose files don't overlap as one wave
+  of subagents, commits each task on its own, and resumes from the plan's
+  checkboxes.
+- **External reviews through Hub:** reviews go to the agent set in
+  `reviewer` (agy by default), in a Hub pane when rex-hub is loaded, else
+  through its CLI (`use_hub`). A review that didn't run is reported and
+  never counted as clean.
+- **Nothing leaves without you:** review-pr posts and release publishes
+  only after you confirm.
+
+### rex-skill-eval (new)
+
+- **One line, or nothing:** names up to three skills whose name and
+  description share words with your prompt, in place of cc-thingz
+  `skill-eval`. The `threshold` setting sets how many words must match.
+
 ## v1.5.0 — 2026-11-26
 
 The sidecar and crab panes get toggles: one palette action shows a pane or

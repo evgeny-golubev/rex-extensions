@@ -24,6 +24,8 @@ Antigravity CLI (`agy`), [Pi](https://github.com/badlogic/pi-mono) and
 | Extension | [rex-hub](#rex-hub) | One agent runs another in a minimized floating pane, with its own HUB box in the sidecar | Rex actions + minimized floats |
 | Skill | [rex-sidecar-task-list](#rex-sidecar-task-list) | Claude keeps your task list in step with the work you do together | Plugin 0.2.0 |
 | Skill | [rex-hub](#rex-hub-skill) | Your agent runs other agents through rex-hub instead of a blind shell command | Plugin 0.1.0 |
+| Skill | [rex-flow](#rex-flow) | Brainstorm, plan, run plans with parallel subagents, review PRs and cut releases, with external reviews in Hub | Plugin 0.1.0 |
+| Skill | [rex-skill-eval](#rex-skill-eval) | One short line naming the skills that match your prompt | Plugin 0.1.0 |
 
 **Contents:** [Extensions](#extensions) · [Skills](#skills) ·
 [Install](#install) · [Update](#update) · [Requirements](#requirements) ·
@@ -95,7 +97,7 @@ reuses the tab's existing sidecar and crab pond.
 
 Skills are Claude Code plugins, installed from this repository. Claude uses
 them when they fit what you ask. The rex-hub skill needs its extension in
-`init.lua`; rex-sidecar-task-list needs nothing there.
+`init.lua`; the others need nothing there.
 
 ### rex-sidecar-task-list
 
@@ -112,6 +114,21 @@ to review this"), it starts that agent through [rex-hub](#rex-hub) and reads
 its answer. Its own subagents still run the usual way. It needs the rex-hub
 extension in `init.lua`, and also works in `agy`.
 [Details →](plugins/rex-hub/README.md)
+
+### rex-flow
+
+Five skills for the whole loop: brainstorm a design, write a plan, run it
+with parallel subagents and one commit per task, review a PR in your voice,
+and cut a GitHub release. External reviews go to the agent you pick (agy by
+default), in a Hub pane when rex-hub is loaded, else through its CLI. It
+replaces umputun's cc-thingz `brainstorm`, `planning`, `release-tools` and
+`review`. [Details →](plugins/rex-flow/README.md)
+
+### rex-skill-eval
+
+Before Claude answers, it names the skills whose name and description match
+your prompt, in one line. When nothing matches, it stays silent. It replaces
+umputun's cc-thingz `skill-eval`. [Details →](plugins/rex-skill-eval/README.md)
 
 ## Install
 
@@ -191,6 +208,8 @@ Quick commands for the three optional setups:
 claude plugin marketplace add evgeny-golubev/rex-extensions
 claude plugin install rex-sidecar-task-list@rex-extensions
 claude plugin install rex-hub@rex-extensions
+claude plugin install rex-flow@rex-extensions
+claude plugin install rex-skill-eval@rex-extensions
 ```
 
 Then restart Claude Code, or run `/reload-plugins` in it. For `agy`, link the
@@ -211,6 +230,8 @@ Skills:
 claude plugin marketplace update rex-extensions
 claude plugin update rex-sidecar-task-list@rex-extensions
 claude plugin update rex-hub@rex-extensions
+claude plugin update rex-flow@rex-extensions
+claude plugin update rex-skill-eval@rex-extensions
 ```
 
 ### Coming from older versions
@@ -333,6 +354,8 @@ are in `~/.config/rex/state/opencode/` and can be deleted.
 ```sh
 claude plugin uninstall rex-sidecar-task-list@rex-extensions
 claude plugin uninstall rex-hub@rex-extensions
+claude plugin uninstall rex-flow@rex-extensions
+claude plugin uninstall rex-skill-eval@rex-extensions
 ```
 
 Restart Claude Code, or run `/reload-plugins`. This removes the plugin;
@@ -363,6 +386,8 @@ rex-resume/                       extension
 rex-hub/                          extension
 plugins/rex-sidecar-task-list/    skills, as a plugin
 plugins/rex-hub/                  skill, as a plugin
+plugins/rex-flow/                 skills, agents and review script, as a plugin
+plugins/rex-skill-eval/           prompt hook, as a plugin
 docs/                             pictures
 ```
 
@@ -374,9 +399,12 @@ rex do ~/.config/rex/extensions/rex-sidecar/test.lua
 rex do ~/.config/rex/extensions/rex-crab-pond/test.lua
 rex do ~/.config/rex/extensions/rex-resume/test.lua
 rex do ~/.config/rex/extensions/rex-hub/test.lua
+sh ~/.config/rex/extensions/plugins/rex-flow/test.sh
+sh ~/.config/rex/extensions/plugins/rex-skill-eval/test.sh
 ```
 
-The tests mock Rex and don't touch live sessions.
+The tests mock Rex and don't touch live sessions. The plugin tests use fake
+agent CLIs and a made-up home folder.
 
 ## License
 

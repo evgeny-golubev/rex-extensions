@@ -1,0 +1,233 @@
+# Rex Flow
+
+**From idea to release, with a second agent checking the work.** Brainstorm a
+design, turn it into a plan, run the plan with parallel subagents, review a
+PR and cut a release. Every external review goes to the agent you pick (agy
+by default), in a Rex Hub pane you can watch.
+
+| Skill | Command | What it does |
+| --- | --- | --- |
+| [brainstorm](#brainstorm) | `/rex-flow:brainstorm <idea>` | Turns an idea into a design, one question at a time |
+| [plan](#plan) | `/rex-flow:plan <task>` | Writes a plan in `docs/plans/` and has it reviewed |
+| [exec](#exec) | `/rex-flow:exec [plan file]` | Runs the plan in waves of parallel workers, one commit per task, then reviews it |
+| [review-pr](#review-pr) | `/rex-flow:review-pr <PR or issue> [quick]` | Reviews a PR or reads an issue, and drafts a comment in your voice |
+| [release](#release) | `/rex-flow:release [patch\|minor\|major\|vX.Y.Z]` | Writes the changelog entry and publishes a GitHub release after you confirm |
+
+Claude also picks a skill by itself when your request fits, such as "let's
+brainstorm", "execute the plan" or "review pr 123".
+
+**Try it:**
+
+```sh
+claude plugin marketplace add evgeny-golubev/rex-extensions
+claude plugin install rex-flow@rex-extensions
+```
+
+Restart Claude Code or run `/reload-plugins`, then ask Claude
+"brainstorm <your idea>".
+
+Version 0.1.0. Requires Claude Code, `git`, `jq` and the CLI of your reviewer
+agent. review-pr and release need [`gh`](https://cli.github.com), signed in.
+Hub reviews need Rex with the [rex-hub](../../rex-hub/README.md) extension.
+
+**On this page:** [Install](#install) · [Settings](#settings) ·
+[Skills](#skills) · [External reviews](#external-reviews) ·
+[Read-only rules](#read-only-rules-for-the-reviewer) · [Files](#files) ·
+[Tests](#tests)
+
+## Install
+
+```sh
+claude plugin marketplace add evgeny-golubev/rex-extensions
+claude plugin install rex-flow@rex-extensions
+```
+
+Restart Claude Code or run `/reload-plugins`.
+
+### Replacing umputun's cc-thingz plugins
+
+rex-flow replaces the `brainstorm`, `planning`, `release-tools` and `review`
+plugins from `umputun-cc-thingz`. Remove the ones you have, so the same
+requests don't start two skills:
+
+```sh
+claude plugin uninstall brainstorm@umputun-cc-thingz
+claude plugin uninstall planning@umputun-cc-thingz
+claude plugin uninstall release-tools@umputun-cc-thingz
+claude plugin uninstall review@umputun-cc-thingz
+```
+
+Its `skill-eval` plugin is replaced by
+[rex-skill-eval](../rex-skill-eval/README.md).
+
+## Settings
+
+Change them in `/config`, under the plugin's options.
+
+| Setting | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `reviewer` | `agy`, `codex`, `claude`, `pi`, `opencode` | `agy` | The agent that runs external reviews |
+| `use_hub` | `auto`, `on`, `off` | `auto` | `auto` uses a Hub pane when Hub is there, else the agent's CLI. `on` requires Hub. `off` always uses the CLI |
+
+## Skills
+
+### brainstorm
+
+Asks one question per message until the idea is clear, then offers two or
+three approaches with the one it recommends first. You can ask for a short
+second opinion from the external reviewer. The design is shown in sections
+of 200–300 words, each confirmed by you. At the end you pick: write a plan,
+enter plan mode, or start now.
+
+### plan
+
+Reads the request and any brainstorm handoff, looks at the code, and asks
+only what's still open. It writes `docs/plans/yyyymmdd-<name>.md` with tasks,
+the files each one touches, what it depends on, and test steps. The plan is
+reviewed by the `plan-reviewer` agent and the external reviewer at the same
+time. You see what changed and what was rejected, then pick: execute now,
+edit the plan, or stop. Only the plan file is committed.
+
+### exec
+
+Runs a plan's tasks with `task-worker` subagents. Tasks whose dependencies
+are done and whose files don't overlap run in parallel, as one wave. Each
+task that passes the tests is committed on its own as `<type>: <task title>`.
+A failed task gets one retry; a second failure stops the run.
+
+On the default branch it first makes a branch named after the plan, or a
+worktree if you ask for one. The plan's checkboxes are the only state:
+run `/rex-flow:exec` again to pick up a stopped run.
+
+After the tasks, four review phases run on `git diff <default>...HEAD`:
+
+1. **Comprehensive:** five `reviewer` agents (quality, implementation,
+   testing, simplification, documentation) and the external review, then a
+   `fixer` and up to 3 critical re-checks.
+2. **Smells:** one reviewer for code smells.
+3. **External adversarial:** the external review alone, up to 3 loops.
+4. **Critical:** two reviewers, one pass.
+
+The `fixer` checks each finding, fixes the real ones and commits them as
+`fix: <what>`. At the end the plan moves to `docs/plans/completed/`, and you
+get a summary of commits, findings, and anything left open. exec never
+pushes or opens a PR.
+
+### review-pr
+
+Takes a PR or issue number or URL. A small PR (under about 150 changed
+lines), a PR from another repo, or `quick` gets a quick review in the
+session. A larger one is checked out in a temporary worktree under `/tmp`,
+so your checkout stays as it is, and reviewed by `reviewer` agents and the
+external reviewer at once. False findings are dropped, with a reason shown to
+you.
+
+The draft follows `~/.agents/rules/pr-reviews.md` and "Code review style" in
+`~/.claude/CLAUDE.md` when you have them. Nothing is posted until you pick
+Post as comment, Request changes or Approve (Post for an issue). The
+worktree, branch and temporary files are always removed.
+
+### release
+
+Checks that `gh` is signed in, you're on the default branch, the tree is
+clean and nothing is waiting to be pulled. It picks the next version from
+the commits since the last tag (`feat` → minor, otherwise patch; it asks on
+breaking changes), or takes yours. It writes the `CHANGELOG.md` entry in the
+file's own style and commits it, then shows the notes. Only after you pick
+Publish does it push, tag and run `gh release create`. It never moves a tag
+or force-pushes.
+
+Ask "what changed since the last release" to only see the commits.
+
+## External reviews
+
+Every skill reaches the reviewer through one script,
+[`scripts/review-with.sh`](scripts/review-with.sh). The prompt names the diff
+command (`git diff <base>...HEAD`) instead of pasting the diff, and the
+reviewer reads the code itself.
+
+- **In Rex with rex-hub:** the review runs in a minimized Hub pane, shown in
+  the sidecar's **Info → HUB** box, where you can open, watch or stop it.
+  With `use_hub=auto`, Hub is used when `REX_BLOCK` is set and
+  `rex do hub_status` answers. A failed or stopped Hub run falls back to the
+  CLI once.
+- **Elsewhere, or with `use_hub=off`:** the agent's CLI in print mode:
+  `agy -p`, `codex exec`, `claude -p`, `pi -p` or `opencode run`.
+
+A review times out after 900 seconds. A review that didn't run is reported
+as "External review didn't run: <reason>" and is never counted as clean.
+The skill goes on with Claude's reviews.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Review printed |
+| 1 | Wrong arguments, or the prompt file can't be read |
+| 2 | The agent isn't installed, or isn't one of the five |
+| 3 | Hub failed with `use_hub=on` |
+| 4 | Timed out |
+| 5 | Empty output, or no `CRITICAL`, `MAJOR`, `MINOR` or `NO ISSUES FOUND` in it |
+
+The reason goes to stderr as `review-with: <reason>`, with the agent's last
+error line.
+
+## Read-only rules for the reviewer
+
+In print mode nobody is there to approve a tool call, so the reviewer needs
+rules that let it read the repo. Give it read-only commands only.
+
+**agy** runs with `~/.gemini/antigravity-cli/settings.json`. Add rules to
+`permissions.allow` there; `command(<prefix>)` allows commands that start
+with that prefix. For example:
+
+```json
+"permissions": {
+  "allow": [
+    "read_file(*)",
+    "command(git diff)",
+    "command(git log)",
+    "command(git show)",
+    "command(cat)",
+    "command(rg)"
+  ],
+  "deny": ["write_file(*)"]
+}
+```
+
+See agy's docs for the full rule syntax.
+
+**codex:** `codex exec` runs in a read-only sandbox by default. Nothing to
+add.
+
+**claude:** `claude -p` only runs the tools your settings allow. Add the
+read commands to `permissions.allow` in `~/.claude/settings.json`, for
+example `"Bash(git diff:*)"`, `"Bash(git log:*)"`, `"Bash(git show:*)"` and
+`"Bash(rg:*)"`. `Read`, `Grep` and `Glob` don't need a rule.
+
+**pi** and **opencode:** set read-only access the way each agent's own docs
+describe.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `.claude-plugin/plugin.json` | Manifest and the `reviewer` and `use_hub` settings |
+| `skills/<name>/SKILL.md` | The five skills |
+| `skills/plan/prompts/plan-review.md` | External prompt for plan reviews |
+| `skills/exec/prompts/external-review.md` | External prompt for exec reviews |
+| `skills/review-pr/prompts/external-review.md` | External prompt for PR reviews |
+| `agents/task-worker.md` | Does one plan task, with tests; never commits |
+| `agents/reviewer.md` | Read-only review of a diff for one focus |
+| `agents/plan-reviewer.md` | Read-only review of a plan |
+| `agents/fixer.md` | Checks findings, fixes the real ones |
+| `references/focus/*.md` | One checklist per focus: quality, implementation, testing, simplification, documentation, smells, critical |
+| `scripts/review-with.sh` | Runs one external review through Hub or the CLI |
+| `test.sh` | Tests for `review-with.sh` |
+
+## Tests
+
+```sh
+sh plugins/rex-flow/test.sh
+```
+
+It puts fake `rex` and agent commands on
+`PATH`, so no agent or Hub run starts.

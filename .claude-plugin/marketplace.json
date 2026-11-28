@@ -14,6 +14,16 @@
       "name": "rex-hub",
       "source": "./plugins/rex-hub",
       "description": "Delegate tasks to other coding agents (Claude, Codex, agy, Pi, OpenCode) in minimized Rex floating panes with Info tab controls"
+    },
+    {
+      "name": "rex-flow",
+      "source": "./plugins/rex-flow",
+      "description": "Brainstorm, plan, execute plans in parallel waves, review PRs and cut releases, with external reviews by a configured agent through Rex Hub"
+    },
+    {
+      "name": "rex-skill-eval",
+      "source": "./plugins/rex-skill-eval",
+      "description": "Names the installed skills that match your prompt in one short line, and stays silent when none match"
     }
   ]
 }
