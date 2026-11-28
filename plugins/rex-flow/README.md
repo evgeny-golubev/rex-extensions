@@ -165,7 +165,7 @@ The skill goes on with Claude's reviews.
 | 2 | The agent isn't installed, or isn't one of the five |
 | 3 | Hub failed with `use_hub=on` |
 | 4 | Timed out |
-| 5 | Empty output, or no `CRITICAL`, `MAJOR`, `MINOR` or `NO ISSUES FOUND` in it |
+| 5 | The agent failed, gave empty output, or gave no `CRITICAL`, `MAJOR`, `MINOR` or `NO ISSUES FOUND` |
 
 The reason goes to stderr as `review-with: <reason>`, with the agent's last
 error line.
