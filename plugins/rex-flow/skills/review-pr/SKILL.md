@@ -33,7 +33,7 @@ Review a PR or answer an issue, then draft a comment for the user. Nothing is ev
    - `rex-flow:reviewer` agents with focus `quality` and `implementation`, plus `testing` when the PR changes tests or should have. Each prompt names the focus file `${CLAUDE_PLUGIN_ROOT}/references/focus/<focus>.md`, the diff command, that it runs inside `<WT>`, and the PR's goal.
    - the external review with Bash, `run_in_background: true`:
      `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-pr-<N>-external.md`
-     Run it from `<WT>`. Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto` instead. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it.
+     Run it from `<WT>`. Keep the single quotes. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it.
 4. **Scope.** While they run, compare the changed files with the PR's stated goal and note changes that don't belong to it.
 5. **Verify.** Merge the findings, drop duplicates, and check each one against the code in `<WT>`. Drop the false ones and keep a short note why, to show the user with the draft.
 

@@ -1,17 +1,20 @@
 #!/bin/sh
 # Runs one external review and prints the agent's findings:
 #   review-with.sh <agent> <use_hub> <prompt-file>
-# agent: agy|codex|claude|pi|opencode; use_hub: auto|on|off.
+# agent: agy|codex|claude|pi|opencode; use_hub: auto|on|off. An argument
+# still reading ${user_config.…} (option never set) means agy or auto.
 # Exit: 0 review printed, 1 usage, 2 agent missing or unknown, 3 Hub failed
 # (use_hub=on), 4 timeout, 5 agent failed, or empty or invalid output.
 # Reason on stderr. REVIEW_TIMEOUT covers the Hub run and the CLI run each,
 # so auto with a late Hub failure can take up to twice as long.
-# shellcheck disable=SC1010,SC2329
+# shellcheck disable=SC1010,SC2016,SC2329
 set -u
 
 AGENT=${1:-}
 USE_HUB=${2:-}
 PROMPT_FILE=${3:-}
+case $AGENT in '${user_config.'*) AGENT=agy ;; esac
+case $USE_HUB in '${user_config.'*) USE_HUB=auto ;; esac
 TIMEOUT=${REVIEW_TIMEOUT:-900}
 POLL=${REVIEW_POLL:-10}
 JQ=/usr/bin/jq

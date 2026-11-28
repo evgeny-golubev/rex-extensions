@@ -45,11 +45,11 @@ run() { # <session> <prompt>
 
 check() { # <name> <expected output> <actual output>
 	if [ "$3" = "$2" ]; then
-		echo "ok   $1"
+		echo "ok - $1"
 	else
-		echo "FAIL $1"
-		echo "     expected: $2"
-		echo "     actual:   $3"
+		echo "FAIL - $1"
+		echo "    expected: $2"
+		echo "    actual:   $3"
 		FAILED=1
 	fi
 }

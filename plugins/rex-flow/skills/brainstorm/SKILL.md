@@ -23,8 +23,8 @@ Optional second opinion: offer the user a short external view on the options. If
 1. Pick `<topic>`: a short kebab-case slug of `a-z`, `0-9` and `-` only. Write a prompt file with the Write tool to `/tmp/rex-flow-brainstorm-<topic>.md`: the problem, the approaches as written, and the relevant file paths; ask for a brief read-only opinion where every concern is one line `MINOR|MAJOR <option or file> — concern — suggestion`, or exactly `NO ISSUES FOUND`.
 2. Run with Bash, `run_in_background: true`:
    `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-brainstorm-<topic>.md`
-   Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto`.
-3. Show its concerns next to your own view. On a non-zero exit, say "External review didn't run: <reason from stderr>" and go on.
+   Keep the single quotes. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it.
+3. Show its concerns next to your own view.
 4. Delete the prompt file.
 
 Let the user pick the approach.

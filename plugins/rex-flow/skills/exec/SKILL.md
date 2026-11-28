@@ -52,7 +52,7 @@ Runs after all tasks are done and before the finish. The diff is always `git dif
 
 **External.** Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/prompts/external-review.md`, replace `{{DIFF_COMMAND}}`, `{{PLAN_FILE}}`, `{{FOCUS}}` (`comprehensive`) and `{{PREVIOUS}}` (`none`, or the last fixer's FIXED/REJECTED), and save it with the Write tool as `/tmp/rex-flow-external-review-<name>.md` (`<name>` from Start step 3). Never put the prompt in a shell command. Run with Bash, `run_in_background: true`:
 `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-external-review-<name>.md`
-Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto` instead. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it. A failed external review is never a clean one.
+Keep the single quotes. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it. A failed external review is never a clean one.
 
 **Fixer.** A `rex-flow:fixer` agent whose prompt holds the full findings (never summarized or filtered: the fixer decides what's real), the plan path and the test command, and tells it to commit its fixes as `fix: <what>`, staging only the files it changed by explicit path, never with `--no-verify`. Show its FIXED and REJECTED lists. Then run `git status --porcelain`; if it shows paths, warn that they're uncommitted and missing from the diff the next review sees.
 

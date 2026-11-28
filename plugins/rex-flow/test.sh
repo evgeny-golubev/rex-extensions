@@ -278,6 +278,11 @@ run_case maybe
 check "bad use_hub exits 1" '[ $RC -eq 1 ]'
 
 reset
+printf 'NO ISSUES FOUND\n' >"$T/state/agy-out"
+run_case '${user_config.use_hub}' '${user_config.reviewer}'
+check "unset options fall back to agy and auto" '[ $RC -eq 0 ] && log_has "Review the diff" agy'
+
+reset
 (cd "$T/state" && PATH="$BINDIR:/usr/bin:/bin" sh "$SCRIPT" agy off "$T/missing" >"$T/state/stdout" 2>"$T/state/stderr")
 RC=$?
 check "missing prompt file exits 1" '[ $RC -eq 1 ] && err_has "cannot read prompt file"'

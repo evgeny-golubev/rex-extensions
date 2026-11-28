@@ -63,8 +63,8 @@ Rules:
    - the `rex-flow:plan-reviewer` agent, with the path of the saved prompt file in its prompt;
    - Bash with `run_in_background: true`:
      `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-plan-review-<name>.md`
-     Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto` instead.
-3. Wait for both. If the script exits non-zero, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on with Claude's review only. A failed external review is never a clean one.
+     Keep the single quotes.
+3. Wait for both. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it. A failed external review is never a clean one.
 
 ## 4. Apply findings
 
