@@ -14,14 +14,14 @@ Review a PR or answer an issue, then draft a comment for the user. Nothing is ev
 1. **Target.** From `$ARGUMENTS` take the number. A URL with `/pull/` is a PR, `/issues/` is an issue; for a bare number, `gh pr view <N> --json number` succeeding means a PR, else it's an issue. When the URL's `owner/repo` isn't this repo's (`gh repo view --json nameWithOwner`), pass `-R owner/repo` to every `gh` call and use Quick mode.
 2. **Issue:** `gh issue view <N> --json title,body,author,state,labels,comments`. Read the thread, and the code it talks about when that helps the answer. Draft a reply (section 3) and skip section 2.
 3. **PR:**
-   - `gh pr view <N> --json title,body,author,baseRefName,headRefName,additions,deletions,files,comments,reviews,mergeable,mergeStateStatus,statusCheckRollup`
+   - `gh pr view <N> --json title,body,author,baseRefName,headRefName,headRefOid,additions,deletions,files,comments,reviews,mergeable,mergeStateStatus,statusCheckRollup`
    - inline review comments: `gh api repos/{owner}/{repo}/pulls/<N>/comments --jq '.[] | "[\(.user.login) on \(.path):\(.line // .original_line)] \(.body)"'`
    - `gh pr diff <N>`
    Note what others already raised, so the draft doesn't repeat it, and any failing checks or merge conflicts.
 
 ## 2. Review
 
-**Quick mode** when the user asked for it (`quick` in `$ARGUMENTS`) or the diff is under ~150 changed lines: read the diff and the changed files here, flag real problems and changes unrelated to the PR's goal, then draft.
+**Quick mode** when the user asked for it (`quick` in `$ARGUMENTS`) or the diff is under ~150 changed lines: read the diff, and each changed file at the PR head (`gh api "repos/<owner>/<repo>/contents/<path>?ref=<headRefOid>" -H 'Accept: application/vnd.github.raw'`; the local checkout may be on another commit), flag real problems and changes unrelated to the PR's goal, then draft.
 
 **Full mode** otherwise:
 
@@ -71,4 +71,4 @@ git branch -D rex-flow-pr-<N>
 rm -f /tmp/rex-flow-pr-<N>-external.md /tmp/rex-flow-pr-<N>-draft.md
 ```
 
-Ignore errors for things that don't exist. When `REX_BLOCK` is set and the external review is still running, stop its Hub run (`rex do hub_status`, `rex do hub_stop id=<id>`).
+Ignore errors for things that don't exist. If the external review is still running, stop its background Bash task; `review-with.sh` then stops its own Hub run.

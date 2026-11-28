@@ -26,6 +26,7 @@ Stop and tell the user the reason when any of these fails:
 2. `git log <tag>..HEAD --format='%ad|%an|%h|%s' --date=short` (all of `git log` without a tag). No commits: stop, "Nothing to release since <tag>."
 3. Tag date: `git for-each-ref --format='%(creatordate:iso-strict)' refs/tags/<tag>`. Merged PRs since then:
    `gh pr list --state merged --base <default branch> --search "merged:>=<tag date>" --json number,title,body,author,url --limit 100`
+   With no tag, leave out `--search`.
    PR titles and bodies give better notes than commit subjects. If the call fails, say so and use the commits only.
 
 ## 3. Version
@@ -57,7 +58,7 @@ Save the notes with the Write tool as `/tmp/rex-flow-release-vX.Y.Z.md`.
 
 Show the last tag, the new version and why, the commit count, and the notes. Then ask with AskUserQuestion: Publish / Edit notes / Cancel.
 
-- **Edit notes:** ask what to change, edit CHANGELOG.md and the notes file, `git add CHANGELOG.md && git commit --amend --no-edit` (the commit isn't pushed yet), then show them and ask again.
+- **Edit notes:** ask what to change and edit the notes file. If the changelog commit was made, edit CHANGELOG.md too and `git add CHANGELOG.md && git commit --amend --no-edit` (the commit isn't pushed yet). Then show them and ask again.
 - **Cancel:** if the changelog commit was made, ask whether to drop it. On yes: `git reset --soft HEAD~1 && git restore --staged CHANGELOG.md && git restore CHANGELOG.md`. On no, leave it. Remove the notes file.
 
 ## 6. Publish

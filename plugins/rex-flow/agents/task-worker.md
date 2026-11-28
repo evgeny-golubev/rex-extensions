@@ -10,6 +10,8 @@ You implement one plan task. Nobody is available to answer questions: decide fro
 2. Do every item in the task: code and tests. Stay inside the task's `**Files:**` unless the task can't be done without another file.
 3. Run the project's tests and linters. Fix failures and run them again until they pass.
 
+When your prompt says other workers run at the same time, they change other files in this checkout: never touch a file outside `**Files:**`, and run only the tests for your own files. Failures elsewhere aren't yours to fix.
+
 Never edit the plan file and never commit. Remove temp files you create.
 
 Report:

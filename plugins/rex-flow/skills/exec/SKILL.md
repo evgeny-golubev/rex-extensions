@@ -15,11 +15,10 @@ The plan's checkboxes are the only state. A stopped run is resumed by running `/
 
 1. **Plan.** Use `$ARGUMENTS` if it names a file. Else list `docs/plans/*.md` (not `completed/`): one file → use it; several or none → ask with AskUserQuestion.
 2. **Clean tree.** If `git status --porcelain` shows changes, show them and ask: continue (those changes are left alone and never committed by this run) or stop.
-3. **Branch.** Find the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, minus `origin/`; else `main` or `master`, whichever exists).
-   - On the default branch: the new branch is the plan's file name without `.md` and the date prefix (`20260329-auth-fix.md` → `auth-fix`). If the user asked for a worktree, call EnterWorktree with that name, then `git branch -m <name>` inside it; else `git checkout -b <name>`.
+3. **Branch.** `<name>` is the plan's file name without `.md` and the date prefix (`20260329-auth-fix.md` → `auth-fix`). Find the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, minus `origin/`; else `main` or `master`, whichever exists).
+   - On the default branch: if the user asked for a worktree, call EnterWorktree with `<name>`, then `git branch -m <name>` inside it; else `git checkout <name>` when that branch exists (a resumed run), or `git checkout -b <name>`.
    - On another branch: stay there.
-4. **Hub runs.** When `REX_BLOCK` is set, run `rex do hub_status` and note the ids of the runs it lists, so the finish only stops runs this run started.
-5. **Test command.** Take it from the plan (Testing section or run-tests items), else CLAUDE.md, else the project's usual one (`Makefile`, `package.json`, `go test ./...`). Note it, or note that there is none.
+4. **Test command.** Take it from the plan (Testing section or run-tests items), else CLAUDE.md, else the project's usual one (`Makefile`, `package.json`, `go test ./...`). Note it, or note that there is none.
 
 ## 2. Wave loop
 
@@ -33,13 +32,14 @@ Repeat until no task has an unchecked box, at most 50 waves. At 50, stop and rep
    - the plan path and the task's full section text;
    - its `**Files:**` list, and that it must not touch any other file;
    - the test command, or that none is known;
-   - that it must not edit the plan or commit.
+   - that it must not edit the plan or commit;
+   - when the wave has more than one task: that other workers change other files at the same time, so it runs only the tests for its own files and never edits outside `**Files:**`. Step 4 runs the full suite.
 4. **Check.** When all workers are back, run the tests once. A task failed if its worker reported failure or open items, or the failing tests are in its files.
 5. **Commit each task that passed**, one at a time in plan order:
    - tick its boxes in the plan;
-   - `git add` only its `**Files:**` and the plan;
+   - `git add` only its `**Files:**` (for a task without `**Files:**`, the files its worker reported changing) and the plan;
    - commit `<type>: <task title>` (type `feat`, `fix`, `refactor`, `docs`, `test`, `chore` or `perf`, from the task). Follow the user's commit rules: about 500 lines and 10 files at most, never `--no-verify`. If a hook fails, pass its output to a retry worker for that task.
-6. **Stray changes.** If `git status` then shows changes outside the wave's `**Files:**` (other than changes the user chose to keep at start), tell the user the paths and leave them uncommitted.
+6. **Stray changes.** If `git status` then shows changes that weren't staged in step 5 (other than changes the user chose to keep at start), tell the user the paths and leave them uncommitted.
 7. **Retry.** A failed task gets ONE retry: a fresh worker with the same prompt plus the error text (worker report, test output or hook output). If the retry fails too, stop and report the task, the error and what was committed so far.
 
 Keep every `[decision]` and `[deviation]` line the workers report, with its task number, for the summary.
@@ -50,7 +50,7 @@ Runs after all tasks are done and before the finish. The diff is always `git dif
 
 **Reviewer.** A `rex-flow:reviewer` agent whose prompt names the focus file `${CLAUDE_PLUGIN_ROOT}/references/focus/<focus>.md`, the diff command and the plan path.
 
-**External.** Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/prompts/external-review.md`, replace `{{DIFF_COMMAND}}`, `{{PLAN_FILE}}`, `{{FOCUS}}` (`comprehensive`) and `{{PREVIOUS}}` (`none`, or the last fixer's FIXED/REJECTED), and save it with the Write tool as `/tmp/rex-flow-external-review-<name>.md` (`<name>` as in Start step 3). Never put the prompt in a shell command. Run with Bash, `run_in_background: true`:
+**External.** Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/prompts/external-review.md`, replace `{{DIFF_COMMAND}}`, `{{PLAN_FILE}}`, `{{FOCUS}}` (`comprehensive`) and `{{PREVIOUS}}` (`none`, or the last fixer's FIXED/REJECTED), and save it with the Write tool as `/tmp/rex-flow-external-review-<name>.md` (`<name>` from Start step 3). Never put the prompt in a shell command. Run with Bash, `run_in_background: true`:
 `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-external-review-<name>.md`
 Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto` instead. On a non-zero exit, tell the user "External review didn't run: <reason from its `review-with:` stderr line>" and go on without it. A failed external review is never a clean one.
 
@@ -67,9 +67,8 @@ Delete `/tmp/rex-flow-external-review-<name>.md` when the phases are done.
 
 ## 4. Finish
 
-1. **Hub leftovers.** When `REX_BLOCK` is set, run `rex do hub_status` and `rex do hub_stop id=<id>` for each run still `running` that wasn't in the list noted at start.
-2. **Move the plan.** `mkdir -p docs/plans/completed`, `git mv <plan> docs/plans/completed/`, commit `docs: complete <plan name> plan`.
-3. **Summary** for the user:
+1. **Move the plan.** `mkdir -p docs/plans/completed`, `git mv <plan> docs/plans/completed/`, commit `docs: complete <plan name> plan`.
+2. **Summary** for the user:
    - tasks done and the commits made (`git log --oneline <default>..HEAD`);
    - review findings fixed and rejected, with reasons;
    - anything left open: failed tasks, stray changes, external reviews that didn't run;

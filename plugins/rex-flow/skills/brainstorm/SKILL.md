@@ -20,7 +20,7 @@ Turn an idea into a design before any code is written.
 Propose 2–3 approaches, recommended one first: how it works, pros, cons, and why you'd pick it. Keep it conversational.
 
 Optional second opinion: offer the user a short external view on the options. If they want it:
-1. Write a prompt file with the Write tool to `/tmp/rex-flow-brainstorm-<topic>.md`: the problem, the approaches as written, and the relevant file paths; ask for a brief read-only opinion where every concern is one line `MINOR|MAJOR <option or file> — concern — suggestion`, or exactly `NO ISSUES FOUND`.
+1. Pick `<topic>`: a short kebab-case slug of `a-z`, `0-9` and `-` only. Write a prompt file with the Write tool to `/tmp/rex-flow-brainstorm-<topic>.md`: the problem, the approaches as written, and the relevant file paths; ask for a brief read-only opinion where every concern is one line `MINOR|MAJOR <option or file> — concern — suggestion`, or exactly `NO ISSUES FOUND`.
 2. Run with Bash, `run_in_background: true`:
    `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-brainstorm-<topic>.md`
    Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto`.
