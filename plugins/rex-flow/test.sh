@@ -11,7 +11,8 @@ FAILED=0
 mkdir -p "$T/bin" "$T/nobin"
 printf 'Review the diff from git diff main...HEAD\n' >"$T/prompt"
 
-# Fake rex: FAKE_HUB=up|down, FAKE_RUN=ok|fail, FAKE_FINAL=end status,
+# Fake rex: FAKE_HUB=up|down, FAKE_RUN=ok|fail|noid, FAKE_FINAL=end status,
+# FAKE_LOST=number of first hub_status polls that fail,
 # FAKE_RUNNING=number of hub_status polls that still say running.
 cat >"$T/bin/rex" <<'EOF'
 #!/bin/sh
@@ -25,6 +26,7 @@ hub_status)
 	if [ $# -eq 0 ]; then echo '{"runs":[]}'; exit 0; fi
 	n=$(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0)
 	echo $((n + 1)) >"$FAKE_DIR/polls"
+	[ "$n" -ge "${FAKE_LOST:-0}" ] || exit 1
 	if [ "$n" -lt "${FAKE_RUNNING:-0}" ]; then
 		echo '{"id":"agy-1","status":"running"}'
 	else
@@ -32,7 +34,8 @@ hub_status)
 	fi
 	;;
 hub_run)
-	[ "${FAKE_RUN:-ok}" = ok ] || { echo "hub_run: could not open floating layer" >&2; exit 1; }
+	[ "${FAKE_RUN:-ok}" != fail ] || { echo "hub_run: could not open floating layer" >&2; exit 1; }
+	[ "${FAKE_RUN:-ok}" != noid ] || { echo '{}'; exit 0; }
 	for a in "$@"; do
 		case $a in task=*) printf '%s' "${a#task=}" >"$FAKE_DIR/task" ;; esac
 	done
@@ -45,22 +48,29 @@ hub_stop) echo '{"id":"agy-1","status":"stopped"}' ;;
 esac
 EOF
 
-# Fake agent CLI: prints $FAKE_DIR/agy-out and $FAKE_DIR/agy-err, sleeps FAKE_SLEEP.
+# Fake agent CLIs: log argv to $FAKE_DIR/<name>.log, print $FAKE_DIR/agy-out
+# and $FAKE_DIR/agy-err; with FAKE_SLEEP, wait on a child sleep whose PID
+# goes to $FAKE_DIR/child.pid.
 cat >"$T/bin/agy" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >>"$FAKE_DIR/agy.log"
+printf '%s\n' "$*" >>"$FAKE_DIR/${0##*/}.log"
 [ -f "$FAKE_DIR/agy-err" ] && cat "$FAKE_DIR/agy-err" >&2
-[ "${FAKE_SLEEP:-0}" -gt 0 ] && exec sleep "$FAKE_SLEEP"
+if [ "${FAKE_SLEEP:-0}" -gt 0 ]; then
+	sleep "$FAKE_SLEEP" &
+	echo $! >"$FAKE_DIR/child.pid"
+	wait
+fi
 [ -f "$FAKE_DIR/agy-out" ] && cat "$FAKE_DIR/agy-out"
 exit "${FAKE_RC:-0}"
 EOF
 chmod +x "$T/bin/rex" "$T/bin/agy"
+for a in codex claude pi opencode; do ln -s agy "$T/bin/$a"; done
 
 # Each case gets fresh state; run_case <use_hub> [agent] runs the script.
 reset() {
 	rm -rf "$T/state"
 	mkdir -p "$T/state"
-	unset FAKE_HUB FAKE_RUN FAKE_FINAL FAKE_RUNNING FAKE_SLEEP FAKE_RC REX_BLOCK
+	unset FAKE_HUB FAKE_RUN FAKE_FINAL FAKE_LOST FAKE_RUNNING FAKE_SLEEP FAKE_RC REX_BLOCK
 	export FAKE_DIR="$T/state" REVIEW_POLL=0 REVIEW_TIMEOUT=30
 	BINDIR=$T/bin
 }
@@ -92,6 +102,7 @@ echo 'MAJOR a.go:3 — hub finding — fix' >"$T/state/hub-out"
 FAKE_RUNNING=2 run_case auto
 check "auto with Hub up uses Hub and prints its review" \
 	'[ $RC -eq 0 ] && out_has "hub finding" && ! log_has . agy && grep -q "git diff main...HEAD" "$T/state/task"'
+check "Hub is polled until the run ends" '[ "$(cat "$T/state/polls")" -eq 3 ]'
 check "hub_run gets the working dir, wait=false and the timeout" \
 	'log_has "cwd=$T/state wait=false timeout=30" rex'
 
@@ -121,6 +132,39 @@ echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
 run_case on
 check "use_hub=on with hub_run failing exits 3" \
 	'[ $RC -eq 3 ] && err_has "hub_run failed: hub_run: could not open floating layer" && ! log_has . agy'
+
+reset
+export FAKE_RUN=noid
+run_case on
+check "use_hub=on with no run id exits 3" '[ $RC -eq 3 ] && err_has "no run id" && ! log_has . agy'
+
+reset
+export REX_BLOCK=block:1 FAKE_RUN=noid
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case auto
+check "auto with no run id falls back to the CLI" \
+	'[ $RC -eq 0 ] && out_has "cli finding" && err_has "no run id; running the agy CLI instead"'
+
+reset
+export REX_BLOCK=block:1 FAKE_LOST=2
+echo 'MAJOR a.go:3 — hub finding — fix' >"$T/state/hub-out"
+run_case auto
+check "a failed status poll keeps polling instead of falling back" \
+	'[ $RC -eq 0 ] && out_has "hub finding" && ! log_has . agy && ! log_has hub_stop rex'
+
+reset
+export FAKE_LOST=1000 REVIEW_TIMEOUT=1 REVIEW_POLL=1
+run_case on
+check "a status that never comes back stops the run at the timeout" \
+	'[ $RC -eq 4 ] && log_has "hub_stop id=agy-1" rex'
+
+reset
+export REX_BLOCK=block:1
+echo 'looks fine' >"$T/state/hub-out"
+echo 'MINOR a.go:1 — cli finding — fix' >"$T/state/agy-out"
+run_case auto
+check "Hub done without findings exits 5 without a CLI run" \
+	'[ $RC -eq 5 ] && err_has "no findings" && ! out_has . && ! log_has . agy'
 
 reset
 BINDIR=$T/nobin
@@ -182,6 +226,12 @@ export REVIEW_TIMEOUT=1 FAKE_SLEEP=5
 echo 'still thinking' >"$T/state/agy-err"
 run_case off
 check "CLI timeout exits 4 with the last stderr line" '[ $RC -eq 4 ] && err_has "timed out after 1s: still thinking"'
+i=0
+while kill -0 "$(cat "$T/state/child.pid")" 2>/dev/null && [ $i -lt 20 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+check "CLI timeout kills the agent's child processes" '! kill -0 "$(cat "$T/state/child.pid")" 2>/dev/null'
 
 reset
 printf 'Loading\nError: command(git diff) is not allowed in print mode\n' >"$T/state/agy-err"
@@ -201,6 +251,21 @@ run_case off
 check "agent failing with no review exits 5" '[ $RC -eq 5 ] && err_has "exited with 1: boom"'
 
 reset
+export FAKE_RC=1
+echo 'MAJOR a.go:1 — x — y' >"$T/state/agy-out"
+run_case off
+check "agent failing with a valid review prints it" '[ $RC -eq 0 ] && out_has MAJOR'
+
+for case in 'codex:^exec Review the diff' 'claude:^-p Review the diff' 'pi:^-p Review the diff' 'opencode:^run Review the diff'; do
+	reset
+	echo 'NO ISSUES FOUND' >"$T/state/agy-out"
+	run_case off "${case%%:*}"
+	check "${case%%:*} CLI gets its print-mode arguments" \
+		'[ $RC -eq 0 ] && out_has "NO ISSUES FOUND" && log_has "${case#*:}" "${case%%:*}"'
+done
+
+reset
+BINDIR=$T/nobin
 run_case off codex
 check "missing agent exits 2" '[ $RC -eq 2 ] && err_has "codex is not installed"'
 
@@ -211,6 +276,16 @@ check "unknown agent exits 2" '[ $RC -eq 2 ] && err_has "unknown agent"'
 reset
 run_case maybe
 check "bad use_hub exits 1" '[ $RC -eq 1 ]'
+
+reset
+(cd "$T/state" && PATH="$BINDIR:/usr/bin:/bin" sh "$SCRIPT" agy off "$T/missing" >"$T/state/stdout" 2>"$T/state/stderr")
+RC=$?
+check "missing prompt file exits 1" '[ $RC -eq 1 ] && err_has "cannot read prompt file"'
+
+reset
+(cd "$T/state" && PATH="$BINDIR:/usr/bin:/bin" sh "$SCRIPT" agy off >"$T/state/stdout" 2>"$T/state/stderr")
+RC=$?
+check "two arguments exit 1 with usage" '[ $RC -eq 1 ] && err_has "usage"'
 
 reset
 printf '## Review\n\n- **CRITICAL** file:1 — broken — fix it\n' >"$T/state/agy-out"

@@ -3,7 +3,9 @@
 #   review-with.sh <agent> <use_hub> <prompt-file>
 # agent: agy|codex|claude|pi|opencode; use_hub: auto|on|off.
 # Exit: 0 review printed, 1 usage, 2 agent missing or unknown, 3 Hub failed
-# (use_hub=on), 4 timeout, 5 empty or invalid output. Reason on stderr.
+# (use_hub=on), 4 timeout, 5 agent failed, or empty or invalid output.
+# Reason on stderr. REVIEW_TIMEOUT covers the Hub run and the CLI run each,
+# so auto with a late Hub failure can take up to twice as long.
 # shellcheck disable=SC1010,SC2329
 set -u
 
@@ -12,7 +14,8 @@ USE_HUB=${2:-}
 PROMPT_FILE=${3:-}
 TIMEOUT=${REVIEW_TIMEOUT:-900}
 POLL=${REVIEW_POLL:-10}
-JQ=$(command -v jq || echo /usr/bin/jq)
+JQ=/usr/bin/jq
+[ -x "$JQ" ] || JQ=$(command -v jq) || JQ=
 
 WORK=$(mktemp -d) || exit 1
 HUB_ID=
@@ -42,8 +45,15 @@ hub_stop() {
 	HUB_ID=
 }
 
+kill_tree() {
+	for child in $(pgrep -P "$1" 2>/dev/null); do
+		kill_tree "$child"
+	done
+	kill "$1" 2>/dev/null
+}
+
 cleanup() {
-	[ -n "$CLI_PID" ] && kill "$CLI_PID" 2>/dev/null
+	[ -n "$CLI_PID" ] && kill_tree "$CLI_PID"
 	rm -rf "$WORK"
 }
 
@@ -85,7 +95,7 @@ run_cli() {
 	elapsed=0
 	while kill -0 "$CLI_PID" 2>/dev/null; do
 		if [ "$elapsed" -ge "$TIMEOUT" ]; then
-			kill "$CLI_PID" 2>/dev/null
+			kill_tree "$CLI_PID"
 			CLI_PID=
 			fail "$(with_last "$AGENT timed out after ${TIMEOUT}s" "$WORK/err")" 4
 		fi
@@ -108,6 +118,10 @@ hub_available() {
 
 # Exits on a review or a timeout; otherwise sets REASON for the failure.
 run_hub() {
+	if [ -z "$JQ" ]; then
+		REASON="jq is not installed"
+		return
+	fi
 	if ! rex do hub_run agent="$AGENT" task="$(cat "$PROMPT_FILE")" cwd="$PWD" \
 		wait=false timeout="$TIMEOUT" >"$WORK/run" 2>"$WORK/run.err"; then
 		REASON=$(with_last "hub_run failed" "$WORK/run.err")
@@ -122,7 +136,7 @@ run_hub() {
 	while :; do
 		rex do hub_status id="$HUB_ID" >"$WORK/status" 2>/dev/null
 		status=$("$JQ" -r '.status // empty' "$WORK/status" 2>/dev/null)
-		[ "$status" = running ] || break
+		case $status in done | failed | stopped | timeout) break ;; esac
 		if [ "$(date +%s)" -ge "$deadline" ]; then
 			hub_stop
 			fail "Hub run of $AGENT still running after ${TIMEOUT}s, stopped it" 4
@@ -137,7 +151,7 @@ run_hub() {
 	done) print_review "$WORK/hub-out" /dev/null ;;
 	timeout) fail "Hub run $id of $AGENT timed out after ${TIMEOUT}s" 4 ;;
 	esac
-	REASON=$(with_last "Hub run $id ${status:-lost its status}" "$WORK/hub-out")
+	REASON=$(with_last "Hub run $id $status" "$WORK/hub-out")
 }
 
 if [ "$USE_HUB" = on ]; then
