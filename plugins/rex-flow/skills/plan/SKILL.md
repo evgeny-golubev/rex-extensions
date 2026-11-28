@@ -53,14 +53,14 @@ Rules:
 - Each task is one logical unit: about five checkboxes, within ~500 lines and ~10 files.
 - `**Depends on:**` is `none` or `Task K, …`. Tasks that don't depend on each other may run in parallel, so they must not share a file in `**Files:**`; add a dependency when they do.
 - Tests are their own checkbox items, and every task that changes code ends with a run-tests item.
-- Then a `### Task N: Verify acceptance criteria` task (check each Overview point, run the full test suite), and a last `### Task N: Update documentation` task that updates docs and moves the plan to `docs/plans/completed/`.
+- Then a `### Task N: Verify acceptance criteria` task (check each Overview point, run the full test suite), and a last `### Task N: Update documentation` task with the docs it changes in `**Files:**`. `/rex-flow:exec` moves the plan to `docs/plans/completed/` itself.
 - YAGNI: no options, layers or features the goal doesn't need.
 
 ## 3. Review
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/prompts/plan-review.md`, replace `{{PLAN_FILE}}` with the plan's path, and save it with the Write tool as `/tmp/rex-flow-plan-review-<name>.md`. Never put the prompt in a shell command.
 2. In ONE message, start both:
-   - the `rex-flow:plan-reviewer` agent, with the plan path in its prompt;
+   - the `rex-flow:plan-reviewer` agent, with the path of the saved prompt file in its prompt;
    - Bash with `run_in_background: true`:
      `"${CLAUDE_PLUGIN_ROOT}/scripts/review-with.sh" '${user_config.reviewer}' '${user_config.use_hub}' /tmp/rex-flow-plan-review-<name>.md`
      Keep the single quotes. If a value still reads `${user_config.…}`, use `agy` and `auto` instead.

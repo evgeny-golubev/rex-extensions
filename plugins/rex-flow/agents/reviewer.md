@@ -14,4 +14,4 @@ Reply with findings only, one per line:
 
 `SEVERITY file:line — problem — fix`
 
-SEVERITY is CRITICAL, MAJOR or MINOR. If there is nothing to report, reply exactly `NO ISSUES FOUND`.
+SEVERITY is CRITICAL (crash, data loss, security hole or race), MAJOR (wrong behavior, missing error handling or broken contract) or MINOR (style, doc drift, nits and optional improvements), unless the focus file limits it. If there is nothing to report, reply exactly `NO ISSUES FOUND`.

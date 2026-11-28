@@ -23,13 +23,3 @@ Bugs, security holes and quality problems in the changed code.
 
 - A direct solution where one works; no patterns or abstractions without a real need.
 - No changes beyond the stated problem, no premature optimization.
-
-## Findings
-
-Report only problems, one per line:
-
-`SEVERITY file:line — problem — fix`
-
-CRITICAL: crash, data loss, security hole or race. MAJOR: wrong behavior, missing error handling or broken contract. MINOR: style, doc drift, nits and optional improvements.
-
-If there is nothing to report, reply exactly `NO ISSUES FOUND`.
