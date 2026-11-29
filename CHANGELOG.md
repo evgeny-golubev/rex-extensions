@@ -35,6 +35,14 @@ skill hints.
 The sidecar and crab panes get toggles: one palette action shows a pane or
 hides it.
 
+### rex-resume
+
+- **Claude Code is left to Rex:** Rex restarts Claude Code itself, so
+  rex-resume no longer reads `~/.claude/sessions/` or types `claude --resume`.
+  Any program that tells Rex how to resume, and that Rex trusts, gets nothing
+  typed, so it isn't started twice. Claude only comes back in sessions Rex
+  brings back itself.
+
 ### rex-sidecar and rex-crab-pond
 
 - **Toggle Sidecar Pane** and **Toggle Crabs Pane** replace the Show actions.

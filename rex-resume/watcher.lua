@@ -2,10 +2,10 @@
 -- them back once after the Rex server restarts (reboot, update, crash). Rex
 -- now brings sessions back itself, with new IDs and without the programs
 -- that ran in them, so for those this only types the programs back into the
--- panes that ran them: Claude Code always, Codex's thread and other programs
--- as settings.json says. Rex can also restart a program itself, at once, when
--- the program reports how: for agents that don't, this reports for them
--- (report.lua), and typing stays the fallback.
+-- panes that ran them: an agent's conversation and other programs as
+-- settings.json says. Rex can also restart a program itself, at once, when
+-- the program reports how, as Claude Code does: for agents that don't, this
+-- reports for them (report.lua), and typing stays the fallback.
 -- init.lua starts it with every config load (`rex do --all watcher.lua`); it
 -- then saves a snapshot a second after each layout, label, directory or
 -- program change. `state=/tmp/x.json` points it at another snapshot file.
@@ -18,12 +18,11 @@ local path = rex.args.state or (home .. "/.config/rex/state/sessions.json")
 --- `rex config reload` sees the first one and quits.
 local client_label = "rex-resume"
 
---- Claude Code writes its process file a few seconds after it starts, and
---- Codex has no thread until the first prompt, so a save that finds either
---- without its session is repeated, up to this many times.
-local claude_retries = 6
-local claude_waits = {}
-local claude_starting = false
+--- An agent has no session until its first prompt, so a save that finds one
+--- without it is repeated, up to this many times.
+local retries = 6
+local waits = {}
+local starting = false
 
 local dir = debug.getinfo(1, "S").source:match("^@?(.*/)") or "./"
 local settings_path = rex.args.settings or dir .. "settings.json"
@@ -131,21 +130,6 @@ local function cwd(r)
 	end
 end
 
---- The Claude Code session that process pid runs, from the file Claude Code
---- keeps for each of its running processes.
-local function claude_session(pid)
-	local f = io.open(home .. "/.claude/sessions/" .. pid .. ".json")
-	if not f then
-		return nil
-	end
-	local text = f:read("*a")
-	f:close()
-	local s = rex.json.decode(text)
-	if s and s.pid == pid and s.sessionId and s.cwd then
-		return s
-	end
-end
-
 --- The command line that started pid. Only called for programs settings.json
 --- allows, since arguments can hold secrets. ps drops the quoting.
 local function command_line(pid)
@@ -175,25 +159,28 @@ local function allowed_program(name)
 end
 
 --- What Rex already knows about resuming process pid: whether Rex will
---- restart it itself (a trusted, chosen record), and whether the record is
---- the program's own, which this then leaves alone.
+--- restart it itself (a trusted, chosen record), whether a record is the
+--- program's own, which this then leaves alone, and whether that own record
+--- is the trusted one.
 local sent, report_tries = {}, {}
 local function native_record(session_id, block_id, pid, argv)
 	local r = rex.block.call(terminal, "program_resume_records", { session_id = session_id, block_id = block_id })
 	local want = argv and table.concat(argv, "\0")
-	local trusted, own = false, false
+	local trusted, own, own_trusted = false, false, false
 	for _, rec in ipairs(r and r.records or {}) do
 		if rec.owner and rec.owner.pid == pid then
 			local command = table.concat(rec.command or {}, "\0")
-			if rec.trusted and rec.chosen and (not want or command == want) then
+			local chosen = rec.trusted and rec.chosen
+			if chosen and (not want or command == want) then
 				trusted = true
 			end
 			if not (sent[pid] and sent[pid][command]) then
 				own = true
+				own_trusted = own_trusted or chosen
 			end
 		end
 	end
-	return trusted, own
+	return trusted, own, own_trusted
 end
 
 --- Reports argv as the way to resume an agent that has no record of its own,
@@ -206,24 +193,26 @@ local function report_agent(session_id, block_id, pid, argv, dir)
 	end
 	local key = pid .. "\0" .. table.concat(argv, "\0")
 	local tries = report_tries[key] or 0
-	if tries >= claude_retries then
+	if tries >= retries then
 		return false
 	end
 	report_tries[key] = tries + 1
 	if reporter.report(pid, argv, dir) then
 		sent[pid] = sent[pid] or {}
 		sent[pid][table.concat(argv, "\0")] = true
-		claude_starting = true
+		starting = true
 	else
-		report_tries[key] = claude_retries
+		report_tries[key] = retries
 	end
 	return false
 end
 
 --- A terminal's `session.create` options: its directory, and the command that
---- brings back its foreground program: Claude Code's session, a Codex thread
---- when settings.json allows codex, or another program it allows. The command is typed into a shell, so
---- quitting the program leaves the shell, as before.
+--- brings back its foreground program: an agent's conversation when
+--- settings.json allows the agent, or another program it allows. The command
+--- is typed into a shell, so quitting the program leaves the shell, as before.
+--- A program that told Rex itself how to resume, like Claude Code, gets no
+--- command: Rex restarts it, and typing it too would start a second one.
 --- The second value says whether Rex will restart the program itself.
 local function terminal_options(session_id, block_id)
 	local r = rex.block.call(terminal, "process", { session_id = session_id, block_id = block_id })
@@ -232,17 +221,7 @@ local function terminal_options(session_id, block_id)
 	end
 	local fg = r.foreground
 	local _, _, native = settings()
-	local claude = fg and claude_session(fg.pid)
-	if claude then
-		local trusted = native and native_record(session_id, block_id, fg.pid)
-		return { cwd = claude.cwd, initial_input = "claude --resume " .. claude.sessionId .. "\n" }, trusted
-	end
-	if fg and fg.argv0 and program(r) == "claude" then
-		local waits = claude_waits[fg.pid] or 0
-		if waits < claude_retries then
-			claude_waits[fg.pid] = waits + 1
-			claude_starting = true
-		end
+	if native and fg and not shells[program(r) or ""] and select(3, native_record(session_id, block_id, fg.pid)) then
 		return { cwd = cwd(r) }
 	end
 	local agent = fg and resumable[program(r) or ""]
@@ -254,10 +233,10 @@ local function terminal_options(session_id, block_id)
 			return { cwd = dir, initial_input = agent.command(sess) .. "\n" }, trusted
 		end
 		-- Until the session is known, the plain command is kept.
-		local waits = claude_waits[fg.pid] or 0
-		if waits < claude_retries then
-			claude_waits[fg.pid] = waits + 1
-			claude_starting = true
+		local n = waits[fg.pid] or 0
+		if n < retries then
+			waits[fg.pid] = n + 1
+			starting = true
 		end
 	end
 	return { cwd = cwd(r), initial_input = program_input(r) }
@@ -269,7 +248,7 @@ end
 
 --- Turns a `session.view` layout node into a `session.create` layout node, or
 --- nil when nothing in it is kept. Sidecar panes are left out: the
---- rex-sidecar extension opens them again beside the resumed Claude.
+--- rex-sidecar extension opens them again beside the resumed agent.
 local function capture(node, view, blocks)
 	if node.split then
 		local s = node.split
@@ -329,7 +308,7 @@ end
 local schedule
 
 local function save()
-	claude_starting = false
+	starting = false
 	local out = { instance_id = check(rex.call("server.status")).instance_id, sessions = {} }
 	for _, s in ipairs(check(rex.call("session.list")).sessions) do
 		table.insert(out.sessions, capture_session(s))
@@ -338,7 +317,7 @@ local function save()
 	f:write(check(rex.json.encode(out, { indent = true })))
 	f:close()
 	check(os.rename(path .. ".tmp", path))
-	if claude_starting then
+	if starting then
 		schedule(5)
 	end
 end

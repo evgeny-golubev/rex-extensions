@@ -72,8 +72,8 @@ For full agent details (outfits and status), see [Agent setup](#agent-setup).
 ### rex-resume
 
 Rex brings back your sessions, tabs and splits after a restart, but not the
-programs in them. rex-resume types them back in: `claude --resume` for Claude
-Code, `codex resume` for Codex, `agy --conversation` for agy, `pi --session`
+programs in them. Claude Code tells Rex itself how to resume. rex-resume
+brings back the rest: `codex resume` for Codex, `agy --conversation` for agy, `pi --session`
 for Pi, `opencode --session` for OpenCode, and the original
 command for programs like
 nvim. It has nothing on screen.

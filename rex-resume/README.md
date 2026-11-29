@@ -7,7 +7,7 @@ crash, supported conversations and allowed programs come back in their panes.
 
 | Was running | Comes back as |
 | --- | --- |
-| Claude Code | `claude --resume <session>`: the same conversation, in the same folder |
+| Claude Code | `claude --resume <session>`: the same conversation, restarted by Rex itself |
 | Codex | `codex resume <thread>`: the same conversation, in the thread's folder |
 | Antigravity CLI | `agy --conversation <conversation>`: the same conversation, in its folder |
 | Pi | `pi --session <file>`: the same session, in its folder |
@@ -21,7 +21,7 @@ There's nothing on screen and nothing to click.
 and run `rex config reload`. [Full install →](#install)
 
 **On this page:** [How it works](#how-it-works) · [Settings](#settings) ·
-[Agent restoration](#claude-code-and-other-agents) · [Limits](#limits) ·
+[Agent restoration](#agents) · [Limits](#limits) ·
 [Install](#install) · [Troubleshooting](#troubleshooting) · [Files](#files) ·
 [Manual use](#manual-use) · [Tests](#tests)
 
@@ -67,7 +67,8 @@ The snapshot marks the panes Rex will restart. After a restart, rex-resume
 gives Rex up to 10 seconds in all to restart them, and types the saved
 command only into those still at a shell. Typing stays the fallback for everything else: ordinary
 programs like nvim or ssh, agents Rex didn't restart, and the sessions Rex
-didn't bring back.
+didn't bring back. A program that reports for itself, like Claude Code, is
+left to Rex: nothing is typed for it.
 
 To check a pane, run this in it:
 
@@ -103,10 +104,10 @@ ignores. The file is read on every save, so an edit applies straight away.
 Without `programs`, the list is: nvim, vim, vi, nano, less, man, htop, btop,
 top, watch, lazygit, tig, k9s, ssh, codex, agy, pi and opencode.
 
-Claude Code always comes back, whatever the mode or the list.
+Claude Code comes back through Rex, whatever the mode or the list.
 
 An explicit `programs` array replaces the default list. Omit it to keep all
-defaults, or use `[]` to restore only Claude conversations. In `any_full`,
+defaults, or use `[]` to bring back no programs. In `any_full`,
 the list is ignored. Known Codex, agy, Pi and OpenCode sessions use their resume
 commands even in `allow_name`; that mode's name-only behavior applies to
 ordinary programs and agents whose conversation has not been found.
@@ -125,14 +126,9 @@ and they're saved as plain text in the snapshot.
 Agent discovery is separate: the Codex adapter can read its process command
 line to find a resumed thread ID, even in `allow_name`.
 
-## Claude Code and other agents
+## Agents
 
-**Claude Code** is found through `~/.claude/sessions/<pid>.json`. Its original
-flags, such as the model or the permission mode, aren't known, so it resumes
-with the defaults.
-
-This restoration lookup only reads `~/.claude/sessions/`; it does not use
-`$CLAUDE_CONFIG_DIR`, even though the sidecar and pond adapters support it.
+**Claude Code** tells Rex itself how to resume, so rex-resume leaves it alone.
 
 **Codex** comes back with `codex resume <thread>`, in the thread's folder. The
 thread is found as [agents/README.md](../agents/README.md#codex) describes.
@@ -148,10 +144,8 @@ extension makes sure the session is the pane's own.
 **OpenCode** comes back with `opencode --session <session>`, found as
 [agents/README.md](../agents/README.md#opencode) describes.
 
-They all take a moment before they can be saved. Claude writes its session
-file a few seconds after it starts, and the others only have a session after
-your first prompt. Until then, the save is tried again every 5 seconds, up to
-6 times. For the others, their own command is saved in the meantime.
+They only have a session after your first prompt. Until then, the save is tried again every 5 seconds, up to
+6 times, and their own command is saved in the meantime.
 
 To have an agent's panes come back as plain shells, use `allow_full` or
 `allow_name` and leave `codex`, `agy`, `pi` or `opencode` out of `programs`.
@@ -161,6 +155,8 @@ To have an agent's panes come back as plain shells, use `allow_full` or
 - A program comes back as it was started, not as you left it. nvim reopens
   its file, but not its buffers or undo history.
 - Quitting a resumed program leaves you in the shell it was typed into.
+- Claude Code only comes back in sessions Rex brings back itself. In a
+  session rex-resume creates from the snapshot, its pane is a shell.
 - rex-sidecar and rex-crab-pond panes aren't saved. They reopen by themselves
   when a supported agent resumes, if those extensions are enabled.
 

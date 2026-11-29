@@ -6,8 +6,6 @@ local dir = debug.getinfo(1, "S").source:match("^@?(.*/)")
 local tmp = (assert(real.exec({ "/usr/bin/mktemp", "-d" })).stdout:gsub("%s+$", ""))
 local snapshot = tmp .. "/sessions.json"
 local settings = tmp .. "/settings.json"
-local claude_file = tmp .. "/.claude/sessions/42.json"
-assert(real.exec({ "/bin/mkdir", "-p", tmp .. "/.claude/sessions" }))
 
 local function equal(actual, expected, what)
 	if actual ~= expected then
@@ -113,7 +111,6 @@ local function reset()
 	}
 	os.remove(snapshot)
 	os.remove(snapshot .. ".prev")
-	os.remove(claude_file)
 	os.remove(settings)
 end
 
@@ -213,9 +210,9 @@ os.getenv = function(name)
 end
 
 local ok, err = pcall(function()
-	-- Saves the layout, directories, and the Claude session to resume.
+	-- Saves the layout, directories and programs. Claude Code isn't typed
+	-- back: Rex restarts it itself.
 	reset()
-	write(claude_file, '{"pid":42,"sessionId":"abc-123","cwd":"/src/app"}')
 	run()
 	local saved = read_json(snapshot)
 	equal(saved.instance_id, "server-2", "instance")
@@ -223,8 +220,8 @@ local ok, err = pcall(function()
 	local split = saved.sessions[1].initial_windows[1].layout.split
 	equal(split.before.block.options.cwd, "/src/app", "shell cwd")
 	equal(split.before.block.options.initial_input, "nvim src/main.lua\n", "nvim with its arguments")
-	equal(split.after.block.options.cwd, "/src/app", "claude cwd from its session file")
-	equal(split.after.block.options.initial_input, "claude --resume abc-123\n", "claude resume")
+	equal(split.after.block.options.cwd, "/src/app/sub", "claude pane's cwd")
+	equal(split.after.block.options.initial_input, nil, "claude typed back")
 	equal(#created, 0, "restored on the same server")
 	equal(#timers, 0, "retry without need")
 
@@ -235,15 +232,12 @@ local ok, err = pcall(function()
 	equal(shell_options().initial_input, "nvim\n", "nvim by name")
 	equal(#ps_calls, 0, "arguments read in allow_name")
 
-	-- A program missing from the list stays a shell, its arguments unread;
-	-- Claude resumes even with an empty list.
+	-- A program missing from the list stays a shell, its arguments unread.
 	reset()
 	write(settings, '{"mode":"allow_full","programs":[]}')
-	write(claude_file, '{"pid":42,"sessionId":"abc-123","cwd":"/src/app"}')
 	run()
 	equal(shell_options().initial_input, nil, "unlisted program")
 	equal(#ps_calls, 0, "arguments read for an unlisted program")
-	equal(agent_options().initial_input, "claude --resume abc-123\n", "claude with an empty list")
 
 	-- any_full brings back any program with its arguments, but not a shell.
 	reset()
@@ -332,31 +326,41 @@ local ok, err = pcall(function()
 	equal(#reports, 6, "reports for a pane Rex ignores")
 	equal(#timers, 0, "checks after the last report")
 
-	-- A program's own record is left alone.
+	-- A program that told Rex itself is neither reported for nor typed back.
 	reset()
 	processes["block:1"].foreground.argv0 = "codex"
 	codex_thread = { id = "thread-7" }
 	records["block:1"] = { { owner = { pid = 41 }, chosen = true, trusted = true, command = { "codex", "resume", "other" } } }
 	run()
 	equal(#reports, 0, "report over the program's own record")
+	equal(shell_options().initial_input, nil, "typed over the program's own record")
+
+	-- An untrusted record of its own is left alone, and typing stays.
+	reset()
+	processes["block:1"].foreground.argv0 = "codex"
+	codex_thread = { id = "thread-7" }
+	records["block:1"] = { { owner = { pid = 41 }, chosen = false, trusted = false, command = { "codex", "resume", "thread-7" } } }
+	run()
+	equal(#reports, 0, "report over an untrusted own record")
+	equal(shell_options().initial_input, "codex resume thread-7\n", "typed fallback")
+
+	-- So is Claude Code, even where any program comes back.
+	reset()
+	write(settings, '{"mode":"any_full"}')
+	processes["block:1"].foreground.argv0 = "2.1.332"
+	records["block:1"] = { { owner = { pid = 41 }, chosen = true, trusted = true, command = { "claude", "--resume", "abc-123" } } }
+	run()
+	equal(shell_options().initial_input, nil, "claude typed back in any_full")
+	equal(#reports, 0, "report for claude")
 
 	-- "native": "off" sends nothing and asks Rex nothing.
 	reset()
 	write(settings, '{"native":"off"}')
 	processes["block:1"].foreground.argv0 = "codex"
 	codex_thread = { id = "thread-7" }
-	write(claude_file, '{"pid":42,"sessionId":"abc-123","cwd":"/src/app"}')
 	run()
 	equal(#reports, 0, "reports with native off")
 	equal(records_asked, 0, "records read with native off")
-
-	-- A Claude that reports itself is marked, and never reported for.
-	reset()
-	write(claude_file, '{"pid":42,"sessionId":"abc-123","cwd":"/src/app"}')
-	records["block:2"] = { { owner = { pid = 42 }, chosen = true, trusted = true, command = { "claude", "--resume", "abc-123" } } }
-	run()
-	equal(read_json(snapshot).sessions[1].initial_windows[1].layout.split.after.block.native, true, "claude native")
-	equal(#reports, 0, "report for claude")
 
 	-- Before Codex has a thread, its command is kept and the save repeated.
 	reset()
@@ -377,33 +381,6 @@ local ok, err = pcall(function()
 	equal(codex_asked, nil, "codex thread looked up")
 	equal(shell_options().initial_input, nil, "codex not on the list")
 
-	-- A claude that hasn't written its session file yet is saved again later.
-	reset()
-	run()
-	equal(agent_options().initial_input, nil, "resume before the file exists")
-	equal(agent_options().cwd, "/src/app/sub", "cwd before the file exists")
-	equal(#timers, 1, "retries scheduled")
-	equal(timers[1].delay, 5, "retry delay")
-	write(claude_file, '{"pid":42,"sessionId":"abc-123","cwd":"/src/app"}')
-	fire()
-	equal(agent_options().initial_input, "claude --resume abc-123\n", "resume after retry")
-	equal(#timers, 0, "retries after success")
-
-	-- Claude started as `Claude` is still waited for, not saved as a program.
-	reset()
-	processes["block:2"].foreground.argv0 = "Claude"
-	run()
-	equal(#timers, 1, "retries for Claude")
-	equal(agent_options().initial_input, nil, "Claude saved as a program")
-
-	-- The retries stop for a claude that never writes one.
-	reset()
-	run()
-	for _ = 1, 10 do
-		fire()
-	end
-	equal(#timers, 0, "retries for a claude without a file")
-
 	-- Restores the sessions missing from another server's snapshot, once.
 	reset()
 	local gone = {
@@ -413,7 +390,7 @@ local ok, err = pcall(function()
 				block = {
 					flavor = "com.superlogical.terminal.shell",
 					native = true,
-					options = { cwd = "/x", initial_input = "claude --resume abc-123\n" },
+					options = { cwd = "/x", initial_input = "codex resume thread-7\n" },
 				},
 			},
 		} },
@@ -422,13 +399,13 @@ local ok, err = pcall(function()
 	run()
 	equal(#created, 1, "sessions restored")
 	equal(created[1].label, "gone", "restored session")
-	equal(created[1].initial_windows[1].layout.block.options.initial_input, "claude --resume abc-123\n", "restored input")
+	equal(created[1].initial_windows[1].layout.block.options.initial_input, "codex resume thread-7\n", "restored input")
 	equal(created[1].initial_windows[1].layout.block.native, nil, "native mark sent to session.create")
 	equal(read_json(snapshot .. ".prev").instance_id, "server-1", "previous snapshot")
 	equal(read_json(snapshot).instance_id, "server-2", "new snapshot")
 
-	-- In a session Rex brought back itself, Claude resumes in the pane that
-	-- ran it: matched by directory, once its shell is up.
+	-- In a session Rex brought back itself, a program resumes in the pane
+	-- that ran it: matched by directory, once its shell is up.
 	local function saved_work(cwd)
 		return {
 			label = "work",
@@ -438,7 +415,7 @@ local ok, err = pcall(function()
 						direction = "right",
 						ratio = 0.5,
 						before = { block = { label = "shell", options = { cwd = "/src/app" } } },
-						after = { block = { label = "agent", options = { cwd = cwd, initial_input = "claude --resume abc-123\n" } } },
+						after = { block = { label = "agent", options = { cwd = cwd, initial_input = "codex resume thread-7\n" } } },
 					},
 				},
 			} },
@@ -450,20 +427,20 @@ local ok, err = pcall(function()
 	write(snapshot, assert(real.json.encode({ instance_id = "server-1", sessions = { saved_work("/src/app/sub") } })))
 	run()
 	equal(#created, 0, "no session created for an open one")
-	equal(#written, 1, "claude resumed")
+	equal(#written, 1, "codex resumed")
 	equal(written[1].block_id, "block:2", "pane with the same directory")
-	equal(written[1].data, "claude --resume abc-123\n", "resume command")
+	equal(written[1].data, "codex resume thread-7\n", "resume command")
 
-	-- In another directory, it changes to Claude's first.
+	-- In another directory, it changes to the saved one first.
 	reset()
 	processes["block:1"] = { foreground = { pid = 51, argv0 = "zsh", cwd = "/src/app" } }
 	processes["block:2"] = { foreground = { pid = 52, argv0 = "zsh", cwd = "/home" } }
 	write(snapshot, assert(real.json.encode({ instance_id = "server-1", sessions = { saved_work("/it's/here") } })))
 	run()
 	equal(written[1].block_id, "block:2", "pane in the same place")
-	equal(written[1].data, "cd '/it'\\''s/here' && claude --resume abc-123\n", "cd before resuming")
+	equal(written[1].data, "cd '/it'\\''s/here' && codex resume thread-7\n", "cd before resuming")
 
-	-- Where Rex was to restart Claude but the pane stayed a shell, it is
+	-- Where Rex was to restart a program but the pane stayed a shell, it is
 	-- still typed back, after giving Rex its time.
 	reset()
 	processes["block:1"] = { foreground = { pid = 51, argv0 = "zsh", cwd = "/src/app" } }
@@ -471,22 +448,22 @@ local ok, err = pcall(function()
 	local native_work = saved_work("/src/app/sub")
 	native_work.initial_windows[1].layout.split.after.block.native = true
 	native_work.initial_windows[1].layout.split.before.block.native = true
-	native_work.initial_windows[1].layout.split.before.block.options.initial_input = "claude --resume def-456\n"
+	native_work.initial_windows[1].layout.split.before.block.options.initial_input = "codex resume thread-8\n"
 	local slept = 0
 	rex.sleep = function() slept = slept + 1 end
 	write(snapshot, assert(real.json.encode({ instance_id = "server-1", sessions = { native_work } })))
 	run()
 	rex.sleep = function() end
 	equal(#written, 2, "typed after Rex's turn")
-	equal(written[2].data, "claude --resume abc-123\n", "second pane typed")
+	equal(written[2].data, "codex resume thread-7\n", "second pane typed")
 	equal(slept >= 20 and slept < 30, true, "one shared wait for Rex, slept " .. slept)
 
-	-- A pane already running Claude, or another program, is left alone.
+	-- A pane already running a program is left alone.
 	reset()
 	processes["block:1"] = { foreground = { pid = 51, argv0 = "zsh", cwd = "/src/app" } }
 	write(snapshot, assert(real.json.encode({ instance_id = "server-1", sessions = { saved_work("/src/app/sub") } })))
 	run()
-	equal(#written, 0, "pane running claude")
+	equal(#written, 0, "pane running a program")
 
 	-- A changes pane isn't saved; the pane beside it takes its place.
 	reset()
