@@ -162,7 +162,8 @@ To have an agent's panes come back as plain shells, use `allow_full` or
 
 ## Install
 
-Requires macOS, Rex and the CLI for each agent you want to resume. Claude
+Requires macOS, a Rex with `rex.match` (0.1.0-preview.23 doesn't have it, and
+then rejects the whole config) and the CLI for each agent you want to resume. Claude
 Code is optional when you only use Codex, agy, Pi, OpenCode or ordinary
 programs.
 

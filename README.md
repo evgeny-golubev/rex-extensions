@@ -1,3 +1,5 @@
+![Rex extensions: a better home for coding agents](docs/header.png)
+
 # Rex extensions and agent skills
 
 Tools that make the [Rex](https://www.superlogical.com) terminal a better home
@@ -255,7 +257,9 @@ claude plugin update rex-skill-eval@rex-extensions
 
 ## Requirements
 
-The extensions need macOS and [Rex](https://www.superlogical.com). Install the
+The extensions need macOS and a current [Rex](https://www.superlogical.com):
+rex-resume's trust rules need `rex.match`, which builds such as
+0.1.0-preview.23 don't have, and Rex then rejects the whole config. Install the
 agent CLI you use; Claude Code is only required for Claude panes and the
 Claude Code plugins.
 

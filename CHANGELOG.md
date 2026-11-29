@@ -3,11 +3,36 @@
 Releases are tagged `vX.Y.Z` on GitHub. The skills keep their own versions,
 in each plugin's `plugin.json`.
 
-## Unreleased
+## v1.6.0 — 2026-11-29
 
-Two new plugins replace umputun's cc-thingz workflow plugins with smaller
-ones: rex-flow for the brainstorm-to-release loop, and rex-skill-eval for
-skill hints.
+Agents come back through Rex's own restart, and two new plugins replace
+umputun's cc-thingz workflow plugins with smaller ones: rex-flow for the
+brainstorm-to-release loop, and rex-skill-eval for skill hints.
+
+### rex-resume
+
+- **Rex's own restart:** Rex can restart a program by itself, at once, when
+  the program has told it how. Codex, OpenCode and agy don't, so rex-resume
+  tells Rex for them, signed with the pane's token, and adds trust rules for
+  agy and Pi. After a restart it gives Rex up to 10 seconds, then types the
+  command only where Rex didn't. `"native": "off"` in `settings.json` turns
+  this off.
+- **Claude Code is left to Rex:** Claude Code tells Rex itself, so
+  rex-resume no longer reads `~/.claude/sessions/` or types `claude --resume`.
+  Any program that told Rex and that Rex trusts gets nothing typed, so it
+  isn't started twice. Claude only comes back in sessions Rex brings back
+  itself.
+- **Needs a current Rex:** the agy and Pi trust rules use `rex.match`, which
+  builds such as 0.1.0-preview.23 don't have; they then reject the whole
+  config. 0.1.0-preview.25 has it.
+
+### Agents
+
+- **Pi tells Rex itself:** the bundled Pi extension reports its session
+  file to Rex when it saves, so Pi comes back without help.
+- **agy:** a new agy no longer takes its folder's old conversation, which
+  showed a turn of more than 100 hours in the sidecar. The folder's last
+  conversation only counts if it was written after agy started.
 
 ### rex-flow (new)
 
@@ -30,18 +55,14 @@ skill hints.
   description share words with your prompt, in place of cc-thingz
   `skill-eval`. The `threshold` setting sets how many words must match.
 
+### Docs
+
+- **Header image:** the README opens with a banner.
+
 ## v1.5.0 — 2026-11-26
 
 The sidecar and crab panes get toggles: one palette action shows a pane or
 hides it.
-
-### rex-resume
-
-- **Claude Code is left to Rex:** Rex restarts Claude Code itself, so
-  rex-resume no longer reads `~/.claude/sessions/` or types `claude --resume`.
-  Any program that tells Rex how to resume, and that Rex trusts, gets nothing
-  typed, so it isn't started twice. Claude only comes back in sessions Rex
-  brings back itself.
 
 ### rex-sidecar and rex-crab-pond
 
