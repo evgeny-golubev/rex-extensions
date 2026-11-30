@@ -6,31 +6,33 @@ pane opens by itself.
 
 - **Changes**: the files touched in the last turn, the uncommitted work, or
   the whole branch or pull request. Click one for a highlighted diff.
-- **Info**: a live dashboard. Context and limits, every permission check,
-  subagents on a timeline, running shells, open questions and a session log.
+- **Session**: the agent beside it, live. Context and limits, every permission
+  check, subagents on a timeline, running shells, open questions and a log.
+- **Dashboard**: every coding agent in Rex on one screen, the ones that need
+  you first. `Cmd+Ctrl+Alt+Shift+D` opens it full size.
 - **Artifacts**: every doc, PR, Jira issue and link the agent mentioned,
   titled and one click away. The Search Panel finds the rest.
 - **Tasks** and **Reminders**: the day's work from Google Tasks or
   Apple Reminders. The agent can report a task done, and you confirm it.
-- **Works with Claude Code, Codex, agy** (the Antigravity CLI), **Pi and OpenCode**. A `Sidecar: <folder>` pane opens to the
+- **Works with Claude Code, Codex, agy** (the [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli)), **Pi and OpenCode**. A `Sidecar: <folder>` pane opens to the
   right of every agent pane and closes when the agent exits.
 
 **Once installed:** add `require("extensions.rex-sidecar")` to
 `~/.config/rex/init.lua`, run `rex config reload`, and start `claude`, `codex`,
 `agy`, `pi` or `opencode` in a tab. [Full install →](#install)
 
-**On this page:** [Changes](#changes) · [Info](#info) · [Artifacts](#artifacts) ·
-[Search Panel](#search-panel) · [Task tabs](#task-tabs) ·
+**On this page:** [Changes](#changes) · [Session](#session) · [Artifacts](#artifacts) ·
+[Dashboard](#dashboard) · [Search Panel](#search-panel) · [Task tabs](#task-tabs) ·
 [Keys and mouse](#keys-and-mouse) · [Tab settings](#tab-settings) ·
 [Tab plugins](#tab-plugins) · [Install](#install) ·
 [Troubleshooting](#troubleshooting) · [Files](#files) · [Tests](#tests)
 
-![Four sidecar panes with made-up data: Info with the time and date, the model, permission checks, agents, running processes and the log; Changes on a pull request; Artifacts with documents, PRs, Jira issues and links; and Reminders with the next task, today's list and a report waiting for confirmation](../docs/rex-sidecar.png)
+![Four sidecar panes with made-up data: Session with the time and date, the model, permission checks, agents, running processes and the log; Dashboard with Claude, Codex, agy, Pi and OpenCode agents grouped by state; Changes on a pull request; and Artifacts with documents, PRs, Jira issues and links](../docs/rex-sidecar.png)
 
 If you use Claude Code, turn off its own diff panel with
 `"diffSidebarOpen": false` in `~/.claude.json`.
 
-The Changes and Artifacts tabs work with all five agents. Info only shows
+The Changes and Artifacts tabs work with all five agents. Session only shows
 fields the agent records: Codex, agy, Pi and OpenCode have no GATE approval
 history or per-pane background process list. See the
 [agent compatibility table](../README.md#agent-compatibility) and
@@ -51,7 +53,7 @@ subagents. OpenCode runs from slate to silver, with misty subagents. The
 crab pond uses the same colours, from each adapter's `theme` in
 [`../agents/`](../agents/README.md).
 
-![Four Info tabs with made-up data: a Codex session in blue and indigo, an agy session in Google's four colours, a Pi session in pink and an OpenCode session in silver, each with its subagent, open question, last turn and log](../docs/rex-sidecar-themes.png)
+![Four Session tabs with made-up data: a Codex session in blue and indigo, an agy session in Google's four colours, a Pi session in pink and an OpenCode session in silver, each with its open question, last turn and log](../docs/rex-sidecar-themes.png)
 
 ## Changes
 
@@ -97,11 +99,11 @@ OpenCode's edit, patch and write. A file changed only
 through a shell command (`sed`, a formatter) may not show there; use
 Uncommitted to see git changes. Outside a git repository, Last Turn is the
 only scope. An agent update that changes its transcript format can empty
-Last Turn, Info or Artifacts.
+Last Turn, Session or Artifacts.
 
-## Info
+## Session
 
-Info opens first. Its top line shows the time and date, such as
+Session opens first. Its top line shows the time and date, such as
 `◷ 18:04  Sun · 22 Nov 2026`. Every box folds; see [Folding](#folding).
 
 | Box | What's in it |
@@ -198,6 +200,59 @@ issue without a title in any reply shows its key and site.
 
 Each reply is read once, as it arrives. All of them are read again when the agent
 changes directory or you change the link patterns.
+
+## Dashboard
+
+Every coding agent in Rex, in all sessions, on one tab. Each one gets a box
+like the Session tab's main box, in that agent's colours:
+
+```text
+╭ Claude · Release notes ─────────── ● needs you · 2m ╮
+│ Allow Bash: git push?                               │
+│ Opus 5.5  ▮▮▮▯▯ high              ctx ▰▰▰▱▱▱▱▱ 41% │
+│ ⌂ ~/src/app                              work › api │
+╰─────────────────────────────────────────────────────╯
+```
+
+- **State** comes from the [program status](https://www.superlogical.com/rex/docs/build/program-status)
+  the agent reports to Rex: needs you, failed, working, done or idle, in that
+  order, and in each state the agent that reported last comes first. An agent that reports nothing is working or idle, as its session
+  says. The second line is what it said it's doing or waiting for, and the
+  time on the right is when it said so.
+- **Model, effort, context and folder** come from the agent's session. The
+  effort and context gauges are the Session tab's: the context is green under
+  70%, yellow under 90% and red above. It's `-` when the agent
+  doesn't record it: only Claude Code and agy do, from their status line.
+- The boxes sit under a heading for each state, such as `NEEDS YOU · 2`. The
+  top line counts the agents in each state, and the tab's badge counts the
+  ones that need you or failed. The keys are on the bottom line.
+
+The agent that reported last is selected when the tab opens. Click a box to
+select it, and click it again to go to that agent's pane, in its tab and
+session. `↑` `↓` select too, and `Enter` goes. `a`, or a click on
+the top line, switches between all sessions and this one.
+
+**Full view.** `Cmd+Ctrl+Alt+Shift+D`, or **Agent Dashboard** in the palette,
+opens the same tab in a large float over the tab, and closes it again. The
+states sit side by side, as many as fit. Under them, filling the rest of the
+float, are the selected agent's LOG from its Session tab, read from its
+transcript, and in the last column an **Activity** box with the state changes
+seen since the float opened.
+
+![The full Agent Dashboard with made-up data: agents grouped under Needs you, Working, Done and Idle, each box in its agent's colours; the selected Codex agent's log; and the Activity box with recent state changes](../docs/rex-dashboard.png)
+Going to an agent closes the float, and so do `q` and `Esc`. To use another
+key, bind `rex_sidecar_dashboard` in `~/.config/rex/init.lua`:
+
+```lua
+rex.bind("cmd+shift+a", "rex_sidecar_dashboard")
+```
+
+While the tab is open, it reads every agent's session every 3 seconds. While
+another tab is open, it only reads their states, every 15 seconds, for the
+badge. Neither runs while the sidecar is off screen. An agent in a minimized
+[Rex Hub](../rex-hub/README.md) float is listed too, and going to it brings
+the float back. Hide the tab in [tab settings](#tab-settings) if you don't
+use it.
 
 ## Search Panel
 
@@ -599,11 +654,12 @@ need the pane focused.
 | --- | --- |
 | `1` to `9`, `Tab`, `←` `→` | Switch tabs |
 | `s` | Next scope on Changes |
-| `f` `s` `o` | On Info, list the last file, shell or other permission checks |
+| `f` `s` `o` | On Session, list the last file, shell or other permission checks |
 | `t` | List or tree on Changes; saved in `settings.json` |
-| `j` `k`, `↑` `↓` | Move the selection on Changes, folders included in the tree. Scroll on Info and Artifacts |
-| `n` `p` | Highlight the next or previous box on Info and Artifacts |
-| `Enter` | On Changes, open the selected file's diff, or fold the selected folder. On Info and Artifacts, fold the highlighted box |
+| `j` `k`, `↑` `↓` | Move the selection on Changes, folders included in the tree, and on Dashboard. Scroll on Session and Artifacts |
+| `n` `p` | Highlight the next or previous box on Session and Artifacts |
+| `Enter` | On Changes, open the selected file's diff, or fold the selected folder. On Session and Artifacts, fold the highlighted box. On Dashboard, go to the selected agent |
+| `a` | On Dashboard, all sessions or this one |
 | `Space` `b`, `Page Down` `Page Up` | Scroll a page |
 | `g` | Back to the top |
 | `,` | Open the [tab settings](#tab-settings) |
@@ -616,7 +672,7 @@ doesn't select text in it.
 
 ## Tab settings
 
-`,` lists every tab. A shown tab has `✓`. Info always shows, but can be
+`,` lists every tab. A shown tab has `✓`. Session always shows, but can be
 moved like the others.
 
 - `j` `k` select a tab.
@@ -695,7 +751,7 @@ Then run `rex config reload`.
 ### Agent setup
 
 None of these optional steps are required to open a sidecar pane, but they
-unlock extra Info fields or improve session matching:
+unlock extra Session fields or improve session matching:
 
 | Agent | Optional setup for rex-sidecar | What it adds |
 | --- | --- | --- |
@@ -722,6 +778,7 @@ pkill -f 'rex-sidecar/watcher\.lua'; rex config reload
 | --- | --- |
 | Toggle Sidecar Pane | Opens the pane beside the focused supported agent, or another agent in the tab that has none; closes it when the focused agent has one or the sidecar itself is focused |
 | Disable / Enable Sidecar Pane Auto-Show | Whether a pane opens by itself when a supported agent starts. On by default |
+| Agent Dashboard | Opens or closes the [Dashboard](#dashboard) in a float; also `Cmd+Ctrl+Alt+Shift+D` |
 | Rex View: Search Panel | The [Search Panel](#search-panel); also `Cmd+Ctrl+Alt+Shift+O` |
 | Rex View: Set Editor | The command that [edits files](#editor) |
 | Rex View: Edit Link Patterns | Adds, edits and deletes [link patterns](#link-patterns) |
@@ -732,8 +789,8 @@ pkill -f 'rex-sidecar/watcher\.lua'; rex config reload
   from the next agent that starts; open panes stay. The palette shows
   whichever of Disable and Enable applies.
 - To bind keys with `rex.bind`, the action names are `rex_sidecar_toggle`,
-  `rex_sidecar_auto_show`, `rex_sidecar_view`, `rex_sidecar_view_editor` and
-  `rex_sidecar_view_patterns`.
+  `rex_sidecar_auto_show`, `rex_sidecar_dashboard`, `rex_sidecar_view`,
+  `rex_sidecar_view_editor` and `rex_sidecar_view_patterns`.
 
 ## Behavior
 
@@ -756,7 +813,7 @@ pkill -f 'rex-sidecar/watcher\.lua'; rex config reload
   second, patched in place.
 - Errors go to `~/.config/rex/state/rex-sidecar.log`. The pane shows its own.
 
-## Where Info and Artifacts get their data
+## Where Session and Artifacts get their data
 
 Both tabs read the agent's local session files and transcript. Basic parsing
 needs no hook or prompt; optional status line data adds the fields described
@@ -800,7 +857,7 @@ its child sessions.
 | --- | --- |
 | The pane stays closed | Run **Toggle Sidecar Pane** with an agent tab focused. A manually closed pane stays closed until the agent restarts; check auto-show for new panes. |
 | Last Turn is empty but files changed | Shell edits may not produce file-change events. Use Uncommitted inside a git repository. |
-| Info is missing boxes | Empty boxes are hidden. Check the agent-specific limits above and status line setup before treating this as a parsing failure. |
+| Session is missing boxes | Empty boxes are hidden. Check the agent-specific limits above and status line setup before treating this as a parsing failure. |
 | Task tabs are absent | Press `,` and show Tasks or Reminders. Follow that provider's setup above. |
 | New watcher code is not loaded | Stop the watcher with the command under Install, then reload config. |
 
@@ -816,7 +873,7 @@ without deleting them.
 - `watcher.lua` opens and closes the panes.
 - `panel.lua` runs in each pane. It reads git, `gh`, `ps` and the transcript in
   background tasks, so keys keep working, and draws the tabs.
-- `tabs/` holds the Changes, Artifacts, Tasks and Reminders tabs.
+- `tabs/` holds the Changes, Artifacts, Dashboard, Tasks and Reminders tabs.
   `tasks-core.lua` is the code the two task tabs share.
 - `task-providers.lua` names the task providers in `providers/`, their tabs
   and state files, and moves the old Tasks tab's settings.

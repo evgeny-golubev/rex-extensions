@@ -3,6 +3,40 @@
 Releases are tagged `vX.Y.Z` on GitHub. The skills keep their own versions,
 in each plugin's `plugin.json`.
 
+## v1.7.0 — 2026-11-30
+
+A Dashboard for every coding agent in Rex, as a sidecar tab and full size in
+a float, and the sidecar's Info tab is now called Session.
+
+### rex-sidecar
+
+- New **Dashboard** tab: every coding agent in Rex, in all sessions, the
+  ones that need you first. Each agent gets a box like the Session tab's, in
+  its own colours, with its state and what it's doing, from the program
+  status it reports, and its model, effort, context and folder. Click one to
+  go to its pane, in another session too.
+- **Agent Dashboard** in the palette, or `Cmd+Ctrl+Alt+Shift+D`, opens the
+  Dashboard full size in a float: the states side by side, and under them
+  the selected agent's log and the recent state changes, filling the float.
+  A click selects an agent; a click on the selected one goes to it. The agent
+  that reported last is selected first.
+- The Info tab is now called **Session**. A saved tab order keeps working.
+
+### Agents
+
+- Claude Code and agy sessions carry the share of the context in use, from
+  their status line input.
+
+### rex-hub plugin 0.1.1
+
+- The skill points to the sidecar's Session tab.
+
+### Docs
+
+- A new header image, and new sidecar pictures with the Session and Dashboard
+  tabs, the full Agent Dashboard, the agent colours and the Reminders tab.
+- The Antigravity CLI links to its repository.
+
 ## v1.6.0 — 2026-11-29
 
 Agents come back through Rex's own restart, and two new plugins replace

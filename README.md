@@ -6,7 +6,7 @@ Tools that make the [Rex](https://www.superlogical.com) terminal a better home
 for coding agents on macOS. They work with
 [Claude Code](https://claude.com/claude-code), and the extensions work with
 [Codex](https://github.com/openai/codex), the
-Antigravity CLI (`agy`), [Pi](https://github.com/badlogic/pi-mono) and
+[Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) (`agy`), [Pi](https://github.com/badlogic/pi-mono) and
 [OpenCode](https://opencode.ai) too.
 
 - **See what your agent did.** A side pane shows the files it changed, a live
@@ -46,16 +46,19 @@ Answers two questions: what did the agent change, and what's still waiting on
 you? The pane opens on the right of every Claude Code, Codex, agy, Pi or OpenCode pane and closes
 when the agent exits.
 
-![rex-sidecar with made-up data. Info: the time and date, the model, context, limits, permission checks, subagents, running shells, open questions, the last turn and the log. Changes: the files changed on a pull request. Artifacts: documents, PRs, Jira issues, links and files from the agent's replies. Reminders: the day's tasks, rated A, B and C.](docs/rex-sidecar.png)
+![rex-sidecar with made-up data. Session: the time and date, the model, context, limits, permission checks, subagents, running shells, open questions, the last turn and the log. Dashboard: the agents in every Rex session, grouped by state, in their own colours. Changes: the files changed on a pull request. Artifacts: documents, PRs, Jira issues, links and files from the agent's replies.](docs/rex-sidecar.png)
 
 | Tab | What it shows |
 | --- | --- |
-| **Info** | The model, context and limits, every permission check, subagents on a timeline, running shells, open questions, the last turn and a session log |
+| **Session** | The model, context and limits, every permission check, subagents on a timeline, running shells, open questions, the last turn and a session log |
 | **Changes** | The files changed in the last turn, the uncommitted work, or the branch or its pull request. Click one to read its diff |
+| **Dashboard** | Every coding agent in Rex, the ones that need you first, each in a box of its own colours with what it's doing, its model, effort, context and folder. Click one to go to it. `Cmd+Ctrl+Alt+Shift+D` opens it full size in a float |
 | **Artifacts** | The documents, PRs, Jira issues and links the agent's replies mention. The **Search Panel** (`Cmd+Ctrl+Alt+Shift+O`) lists them all in a float |
 | **Tasks** (Google Tasks) and **Reminders** | Your day's work, rated A, B and C, with estimates and a daily review. Hidden until you show them |
 
 ![The Search Panel float, listing files, Jira keys, pull requests and links, with made-up data](docs/search-panel.png)
+
+![The full Agent Dashboard with made-up data: Claude, Codex, agy, Pi and OpenCode agents grouped under Needs you, Working, Done and Idle, the selected Codex agent's log, and the Activity box with recent state changes](docs/rex-dashboard.png)
 
 [Tabs, keys and setup →](rex-sidecar/README.md)
 
@@ -90,7 +93,7 @@ Run another coding agent (`claude`, `codex`, `agy`, `pi`, or `opencode`) from
 inside your current agent—in a minimized floating pane in the same tab instead
 of a blind shell script. Supports `oneshot` tasks (auto-closes on completion)
 and `interactive` sessions (`hub_send` / `hub_read` / `hub_stop`), appears in
-`rex-sidecar`'s **Info → HUB** box with open/stop/view controls, and
+`rex-sidecar`'s **Session → HUB** box with open/stop/view controls, and
 reuses the tab's existing sidecar and crab pond.
 
 [Actions and setup →](rex-hub/README.md)
@@ -267,14 +270,14 @@ Claude Code plugins.
 
 | Feature | Claude Code | Codex | Antigravity CLI (`agy`) | Pi | OpenCode |
 | --- | --- | --- | --- | --- | --- |
-| Sidecar: Changes, Info and Artifacts | Yes | Yes, with the limits below | Yes, from its conversation transcript | Yes, from its session file | Yes, from its database |
+| Sidecar: Changes, Session and Artifacts | Yes | Yes, with the limits below | Yes, from its conversation transcript | Yes, from its session file | Yes, from its database |
 | Crab pond: agent panes | Yes | Yes | Yes, with subagents | Yes, with subagents | Yes, with subagents |
 | Resume conversations | `claude --resume` | `codex resume` | `agy --conversation` | `pi --session` | `opencode --session` |
 | rex-sidecar-task-list plugin | Yes | Not packaged for this agent | Not packaged for this agent | Not packaged for this agent | Not packaged for this agent |
 | rex-hub: runs it as a delegated agent | Yes | Yes | Yes | Yes | Yes |
 | rex-hub skill | Yes | Not packaged for this agent | Yes, by linking the skill folder | Not packaged for this agent | Not packaged for this agent |
 
-The Info fields depend on what each agent records. Codex has no GATE approval
+The Session fields depend on what each agent records. Codex has no GATE approval
 history or per-pane background process list, and its OPEN box only shows
 questions from the last reply. Pi and OpenCode have no GATE history either.
 See the [adapter details and known
