@@ -71,6 +71,7 @@ return function(U)
 		local out = { limits = {} }
 		local window = type(sl.context_window) == "table" and tonumber(sl.context_window.context_window_size)
 		out.window = window
+		out.used = type(sl.context_window) == "table" and tonumber(sl.context_window.used_percentage) or nil
 		local limits = type(sl.rate_limits) == "table" and sl.rate_limits or {}
 		for _, w in ipairs({ { "5h", limits.five_hour }, { "7d", limits.seven_day } }) do
 			local limit = w[2]

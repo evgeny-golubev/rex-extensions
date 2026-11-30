@@ -12,7 +12,8 @@
 --
 -- A session has id, pid, transcript (a JSONL path), cwd, and when known name,
 -- started (seconds since 1970), working, model, model_label, effort and
--- status = { window = context tokens, limits = { { label, used, resets_at } } }.
+-- status = { window = context tokens, used = percent of it in use, limits =
+-- { { label, used, resets_at } } }.
 -- A subagent has id, transcript, type, description, finished, running, and
 -- when known model, started and updated.
 --

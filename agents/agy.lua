@@ -128,6 +128,7 @@ return function(U)
 		local model = type(sl.model) == "table" and tostring(sl.model.id or sl.model.display_name or "") or tostring(fallback_model or "")
 		local window = type(sl.context_window) == "table" and tonumber(sl.context_window.context_window_size)
 		out.window = window or default_window(model)
+		out.used = type(sl.context_window) == "table" and tonumber(sl.context_window.used_percentage) or nil
 		local family = model:lower():find("gemini", 1, true) and "gemini" or "3p"
 		local quota = type(sl.quota) == "table" and sl.quota or {}
 		for _, w in ipairs({ { "5h", quota[family .. "-5h"] }, { "7d", quota[family .. "-weekly"] } }) do
