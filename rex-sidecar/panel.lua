@@ -1,5 +1,5 @@
 -- Runs in a sidecar pane, with three tabs: what changed, by scope (Changes),
--- how the Claude beside it stands (Info), and the files and links Claude's
+-- how the Claude beside it stands (Session), and the files and links Claude's
 -- replies mention (Artifacts). The watcher
 -- passes the Claude pane's block ID and its directory (the repository root, in
 -- one) as `claude=` and `cwd=`. The session is read from Claude Code's own
@@ -24,7 +24,7 @@ local settings_dir = REX_SIDECAR_TEST_BASE or dir
 local rex_binary = home
 	.. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
-M.tabs = { "Info" }
+M.tabs = { "Session" }
 
 
 local reset, bold, dim = "\27[0m", "\27[1m", "\27[2m"
@@ -2081,7 +2081,7 @@ local function log_box(out, state, cols, o)
 	end)
 end
 
---- Everything on the Info tab. opts: status (the status line's saved input),
+--- Everything on the Session tab. opts: status (the status line's saved input),
 --- now, folded, focus, agents, gate (the family open), open_agents, show
 --- ("tests" or "failed"), rows (the tab's height, which the log fills),
 --- processes (from M.processes).
@@ -2191,7 +2191,7 @@ function M.frame(tabs, active, lines, scroll, cols, rows, opts)
 	opts = opts or {}
 	cols = cols - 1
 	local pinned = opts.pinned or {}
-	local page = M.page(rows, #pinned)
+	local page = M.page(rows, #pinned + (opts.footer and 1 or 0))
 	local last = math.min(#lines, scroll + page)
 	local position = #lines > page and string.format("%d–%d of %d", scroll + 1, last, #lines) or nil
 	local bar, ranges = M.tab_bar(tabs, active, cols, position, opts.badges)
@@ -2201,6 +2201,12 @@ function M.frame(tabs, active, lines, scroll, cols, rows, opts)
 	end
 	for i = scroll + 1, last do
 		out[#out + 1] = M.clip(lines[i], cols)
+	end
+	if opts.footer then
+		while #out < rows - 1 do
+			out[#out + 1] = ""
+		end
+		out[#out + 1] = M.clip(opts.footer, cols)
 	end
 	return "\27[H" .. table.concat(out, "\27[K\r\n") .. "\27[K\27[J", ranges
 end
@@ -2293,8 +2299,10 @@ local panel = {
 	session_id = agents.session_of(os.getenv("REX_BLOCK")),
 	block_id = os.getenv("REX_BLOCK"),
 	claude = rex.args and rex.args.claude,
+	--- The one tab a float shows, such as the Agent Dashboard's.
+	only = rex.args and rex.args.only,
 	root = rex.args and rex.args.cwd or os.getenv("PWD"),
-	tab = "Info",
+	tab = "Session",
 	--- Tab name -> the first line shown.
 	scroll = {},
 	cols = 80,
@@ -2303,12 +2311,12 @@ local panel = {
 	folded = settings.folded(settings_dir),
 	--- Tab name -> the highlighted section's name.
 	focus = {},
-	--- The gate family whose last checks Info shows, if any.
+	--- The gate family whose last checks Session shows, if any.
 	gate_open = nil,
-	--- Subagent ID -> true when its lane is open on Info.
+	--- Subagent ID -> true when its lane is open on Session.
 	open_agents = {},
 	open_hub = {},
-	--- Log exploration burst ID -> true when expanded on Info.
+	--- Log exploration burst ID -> true when expanded on Session.
 	open_logs = {},
 	--- Whether this sidecar's tab is the session's active window.
 	visible = true,
@@ -2576,7 +2584,7 @@ local function read_agents(state, sess, moved)
 end
 
 
---- Compact fingerprint of everything gather() changes on Info, so an unchanged
+--- Compact fingerprint of everything gather() changes on Session, so an unchanged
 --- background poll skips rebuilding and redrawing the screen.
 local function gather_sig()
 	local st = panel.state
@@ -2660,6 +2668,11 @@ local function gather()
 		panel.cols, panel.rows = size.columns, size.rows
 		panel.clear_screen = true
 	end
+	if panel.only then
+		panel.folded = settings.folded(settings_dir)
+		panel.gathered = true
+		return
+	end
 
 	local process = panel.claude
 		and rex.block.call(terminal, "process", { session_id = panel.session_id, block_id = panel.claude })
@@ -2736,7 +2749,7 @@ end
 local plugins = {}
 M.plugins = plugins
 
---- Every tab after Info, in the order added.
+--- Every tab after Session, in the order added.
 M.tab_names = {}
 
 local function has_tab(name)
@@ -2745,32 +2758,40 @@ local function has_tab(name)
 			return true
 		end
 	end
-	return name == "Info"
+	return name == "Session"
 end
 
 --- Puts the tabs to show in M.tabs in the saved order, followed by any new
---- tabs in the order added. Info is placed first when the saved order doesn't
+--- tabs in the order added. Session is placed first when the saved order doesn't
 --- name it, and is always shown. A tab with `hidden` set is hidden until the
---- saved order names it. A hidden open tab gives way to Info.
+--- saved order names it. A hidden open tab gives way to Session.
 local function arrange()
+	if panel.only and plugins[panel.only] then
+		local hidden = {}
+		for name in pairs(plugins) do
+			hidden[name] = name ~= panel.only or nil
+		end
+		panel.tab_order, panel.hidden_tabs, M.tabs, panel.tab = { panel.only }, hidden, { panel.only }, panel.only
+		return
+	end
 	local saved, hidden = settings.tabs(settings_dir)
-	hidden.Info = nil
-	local has_saved_info = false
+	hidden.Session = nil
+	local has_saved_session = false
 	for _, name in ipairs(saved) do
-		if name == "Info" then
-			has_saved_info = true
+		if name == "Session" then
+			has_saved_session = true
 			break
 		end
 	end
-	local initial = has_saved_info and saved or { "Info" }
-	local sources = has_saved_info and { saved, M.tab_names } or { initial, saved, M.tab_names }
+	local initial = has_saved_session and saved or { "Session" }
+	local sources = has_saved_session and { saved, M.tab_names } or { initial, saved, M.tab_names }
 	local order, listed = {}, {}
 	for i, list in ipairs(sources) do
 		for _, name in ipairs(list) do
 			if not listed[name] and has_tab(name) then
 				listed[name] = true
 				order[#order + 1] = name
-				if i == #sources and name ~= "Info" and plugins[name].tab.hidden then
+				if i == #sources and name ~= "Session" and plugins[name].tab.hidden then
 					hidden[name] = true
 				end
 			end
@@ -2786,7 +2807,7 @@ local function arrange()
 		or table.concat(tabs, "\0") ~= table.concat(M.tabs, "\0")
 	panel.tab_order, panel.hidden_tabs, M.tabs = order, hidden, tabs
 	if hidden[panel.tab] then
-		panel.tab = "Info"
+		panel.tab = "Session"
 		changed = true
 	end
 	if changed then
@@ -2852,7 +2873,7 @@ local function plugin_view(tab)
 		v = { lines = M.wrap(tostring(v), cols, red, red) }
 	end
 	local pinned = v.pinned or { panel.notice and (red .. panel.notice .. reset) }
-	return { lines = v.lines or {}, pinned = pinned, hits = v.hits or {}, actions = v.actions or {}, sections = v.sections or {}, selected = v.selected, selected_last = v.selected_last }
+	return { lines = v.lines or {}, pinned = pinned, footer = v.footer, hits = v.hits or {}, actions = v.actions or {}, sections = v.sections or {}, selected = v.selected, selected_last = v.selected_last }
 end
 
 --- The tab settings, in place of the open tab's view: every tab in its order,
@@ -2862,10 +2883,10 @@ local function tabs_view(cols, at)
 	local order = panel.tab_order
 	M.box(lines, actions, cols, grey, bold .. "Tabs" .. reset, "", function(n)
 		for i, name in ipairs(order) do
-			local is_info = name == "Info"
+			local is_session = name == "Session"
 			local mark = panel.hidden_tabs[name] and (dim .. "○" .. reset) or (green .. "✓" .. reset)
 			local left = (i == at and (cyan .. "› " .. reset) or "  ") .. mark .. " " .. name
-				.. (is_info and (dim .. "  always shown" .. reset) or "")
+				.. (is_session and (dim .. "  always shown" .. reset) or "")
 			local up = i > 1 and (cyan .. "↑" .. reset) or " "
 			local dn = i < #order and (cyan .. "↓" .. reset) or " "
 			local left_w = math.max(4, n - 4)
@@ -2887,12 +2908,12 @@ local function tabs_view(cols, at)
 	return { lines = lines, pinned = {}, hits = {}, actions = actions, sections = {}, selected = at + 1 }
 end
 
---- Shows or hides a tab, and saves the choice. Info is always shown.
+--- Shows or hides a tab, and saves the choice. Session is always shown.
 local function toggle_tab(name, at)
 	if at then
 		panel.arranging = at
 	end
-	if name and name ~= "Info" then
+	if name and name ~= "Session" then
 		panel.hidden_tabs[name] = not panel.hidden_tabs[name] or nil
 		pcall(settings.set_tabs, settings_dir, panel.tab_order, panel.hidden_tabs)
 		arrange()
@@ -2972,7 +2993,7 @@ local function build(tab)
 			worktree = panel.worktree,
 			repo = panel.repo,
 			folded = panel.folded,
-			focus = panel.focus.Info,
+			focus = panel.focus.Session,
 			agents = panel.state.agent_list,
 			hub_runs = panel.state.hub_list,
 			open_hub = panel.open_hub,
@@ -3025,7 +3046,7 @@ end
 
 local function draw()
 	local c = current()
-	local page = M.page(panel.rows, #c.pinned)
+	local page = M.page(panel.rows, #c.pinned + (c.footer and 1 or 0))
 	local s = panel.scroll[panel.tab] or 0
 	if panel.reveal then
 		panel.reveal = false
@@ -3042,7 +3063,7 @@ local function draw()
 			badges[name] = ok and badge and tostring(badge) or nil
 		end
 	end
-	local frame, ranges = M.frame(M.tabs, panel.tab, c.lines, s, panel.cols, panel.rows, { pinned = c.pinned, badges = badges })
+	local frame, ranges = M.frame(M.tabs, panel.tab, c.lines, s, panel.cols, panel.rows, { pinned = c.pinned, footer = c.footer, badges = badges })
 	panel.layout = { tabs = ranges, hits = c.hits, pinned = #c.pinned, actions = c.actions, scroll = s }
 	local clear = panel.clear_screen and "\27[2J" or ""
 	panel.clear_screen = nil
@@ -3071,7 +3092,7 @@ end
 local function patch_turn_header(now_clock)
 	local c = panel.cache
 	local th = c and c.turn_header
-	if not th or panel.tab ~= "Info" or panel.arranging then
+	if not th or panel.tab ~= "Session" or panel.arranging then
 		return
 	end
 	local s = panel.scroll[panel.tab] or 0
@@ -3340,7 +3361,7 @@ local function key(k)
 		panel.cache, panel.reveal = nil, true
 		return
 	end
-	local page = M.page(panel.rows, #current().pinned) - 1
+	local page = M.page(panel.rows, #current().pinned + (current().footer and 1 or 0)) - 1
 	local n = tonumber(k)
 	if n and M.tabs[n] then
 		set_tab(M.tabs[n])
@@ -3358,9 +3379,9 @@ local function key(k)
 		scroll_by(-page)
 	elseif k == "g" then
 		panel.scroll[panel.tab] = 0
-	elseif k == "," then
+	elseif k == "," and not panel.only then
 		panel.arranging, panel.cache = 1, nil
-	elseif panel.tab == "Info" and (k == "f" or k == "s" or k == "o") then
+	elseif panel.tab == "Session" and (k == "f" or k == "s" or k == "o") then
 		act({ kind = "gate", family = ({ f = "file", s = "shell", o = "other" })[k] })
 	elseif k == "n" then
 		next_section(1)
@@ -3377,6 +3398,7 @@ M.panel, M.dir, M.settings, M.settings_dir, M.rex_binary = panel, dir, settings,
 M.agent_name = agent_name
 M.open_float, M.diff_label, M.view_label = open_float, diff_label, view_label
 M.section, M.new_lines, M.fold_marks = section, new_lines, fold_marks
+M.cells, M.level_colour, M.paint_gradient, M.efforts, M.log_box = cells, level_colour, paint_gradient, efforts, log_box
 arrange()
 
 if REX_SIDECAR_TEST then
@@ -3420,7 +3442,7 @@ while true do
 	end
 	local ended, ended_names = step_tasks(fast and 0.004 or 0.02)
 	if ended then
-		local need_draw = panel.visible and panel.tab ~= "Info"
+		local need_draw = panel.visible and panel.tab ~= "Session"
 		if not need_draw and ended_names.gather and panel.gather_changed then
 			need_draw = true
 		end

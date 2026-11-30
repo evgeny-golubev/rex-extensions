@@ -87,13 +87,21 @@ function M.set_leaf_ask(base, on)
 	write_json(base .. "settings.json", settings)
 end
 
---- The tabs after Info, in the order shown, and the hidden ones: tab name ->
+--- The tabs after Session, in the order shown, and the hidden ones: tab name ->
 --- true.
 function M.tabs(base)
 	local settings = read_json(base .. "settings.json") or {}
 	local tabs = type(settings.tabs) == "table" and settings.tabs or {}
 	local order = type(tabs.order) == "table" and tabs.order or { "Changes", "Artifacts" }
-	return order, type(tabs.hidden) == "table" and tabs.hidden or {}
+	local hidden = type(tabs.hidden) == "table" and tabs.hidden or {}
+	-- Session was called Info before 1.7.
+	for i, name in ipairs(order) do
+		if name == "Info" then
+			order[i] = "Session"
+		end
+	end
+	hidden.Info = nil
+	return order, hidden
 end
 
 function M.set_tabs(base, order, hidden)

@@ -669,8 +669,8 @@ local ok2, err2 = pcall(function()
 	-- Clicks land on what's drawn.
 	local _, tab_ranges = P.frame(P.tabs, "Changes", {}, 0, 40, 10, { badges = { Changes = "3" } })
 	local layout = { tabs = tab_ranges, hits = built.hits, pinned = 4, actions = built.actions, scroll = 0 }
-	equal(P.hit(layout, 2, 1).tab, "Info", "click a tab")
-	equal(P.hit(layout, 8, 1).tab, "Changes", "click the other tab")
+	equal(P.hit(layout, 2, 1).tab, "Session", "click a tab")
+	equal(P.hit(layout, 11, 1).tab, "Changes", "click the other tab")
 	equal(P.hit(layout, 2, 2), nil, "click the blank row")
 	equal(P.hit(layout, 38, 3).kind, "tree", "click the tree toggle")
 	equal(P.hit(layout, 1, 4), nil, "click the header's border")
@@ -733,10 +733,10 @@ local ok2, err2 = pcall(function()
 	local _, count = frame:gsub("\r\n", "")
 	equal(count, 3, "frame rows")
 	has(frame, "\27[K\r\n\27[K\r\nb", "blank row under the tab bar")
-	equal(P.width(P.frame(tabs, "Info", { string.rep("x", 60) }, 0, 40, 4):match("\r\n\27%[K\r\n(.-)\27%[K")), 39, "last column left free")
+	equal(P.width(P.frame(tabs, "Session", { string.rep("x", 60) }, 0, 40, 4):match("\r\n\27%[K\r\n(.-)\27%[K")), 39, "last column left free")
 	has(frame, " Changes ", "tab bar")
 	has(frame, "2–3 of 4", "position")
-	hasnt(P.frame(tabs, "Info", { "a" }, 0, 40, 4), " of ", "position when everything fits")
+	hasnt(P.frame(tabs, "Session", { "a" }, 0, 40, 4), " of ", "position when everything fits")
 	hasnt(frame, "\r\na\27", "scrolled past the first line")
 	local with_pinned = P.frame(tabs, "Changes", { "a", "b" }, 0, 60, 4, { pinned = { "head" } })
 	has(with_pinned, "head\27[K\r\na", "pinned line above the rows")
@@ -801,7 +801,7 @@ local ok2, err2 = pcall(function()
 	equal(closed.actions[receipt_line].kind, "fold", "the top line folds")
 	local layout_fold = { tabs = {}, hits = {}, pinned = 0, actions = closed.actions, scroll = 0 }
 	equal(P.hit(layout_fold, 1, receipt_line + 2).name, "Receipt", "a click lands on the top line")
-	equal(#closed.sections, 2, "Info's boxes")
+	equal(#closed.sections, 2, "Session's boxes")
 	has(P.info_lines(tested, 60, { now = 400, focus = "Receipt" })[receipt_line], "\27[7m", "highlighted title")
 	local shows = P.info_lines(tested, 60, { now = 400 })
 	local shows_line
@@ -1547,7 +1547,7 @@ do
 	has(plain(a.tools), "Shell", "codex subagent's tool calls")
 	equal(cx.gate.total, 0, "codex logs no permission checks")
 end
--- The date and time at the top of Info.
+-- The date and time at the top of Session.
 do
 	local at = os.time({ year = 2026, month = 11, day = 22, hour = 18, min = 4 })
 	local time, date = P.date_time(at)
@@ -2196,6 +2196,11 @@ do
 		equal(order[1], "Tasks", "Tasks stays in its place")
 		equal(hidden.Tasks, true, "hidden as the Tasks tab was")
 		equal(providers.read_state(base).provider, "google", "Google's state stays")
+
+		put("settings.json", { tabs = { order = { "Changes", "Info" }, hidden = { Info = true } } })
+		order, hidden = settings.tabs(base)
+		equal(table.concat(order, " "), "Changes Session", "a saved Info tab is the Session tab")
+		equal(hidden.Info, nil, "and Info is never hidden")
 		real.exec({ "/bin/rm", "-rf", base })
 	end
 
@@ -2671,7 +2676,7 @@ return {
 	refresh = function() error("no data") end,
 }
 ]])
-	put("d-info.lua", "return { name = 'Info' }")
+	put("d-info.lua", "return { name = 'Session' }")
 	put("notes.txt", "not a plugin")
 	local tabs = {}
 	for i, t in ipairs(P.tabs) do
@@ -2697,8 +2702,8 @@ return {
 	has(plain(view.lines), "│ first", "the plugin's lines in its box")
 	P.act(view.actions[2])
 	equal(seen.acted, 1, "a click goes to the plugin")
-	P.act({ kind = "tab", tab = "Info" })
-	equal(P.current().tab, "Info", "a tab click is the pane's")
+	P.act({ kind = "tab", tab = "Session" })
+	equal(P.current().tab, "Session", "a tab click is the pane's")
 	P.key("j")
 	equal(#seen, 2, "a plugin hears no keys while its tab is hidden")
 
@@ -2725,19 +2730,21 @@ return {
 	equal(P.spawn("tab Notes", function() end), true, "no refresh before the interval")
 	P.step_tasks()
 
-	-- Tab settings: hiding, reordering with J/K, Shift+arrows, and clickable ↑↓, including Info.
+	-- Tab settings: hiding, reordering with J/K, Shift+arrows, and clickable ↑↓, including Session.
 	P.key("1")
 	P.key(",")
-	has(plain(P.current().lines), "✓ Info  always shown", "Info always shows")
+	has(plain(P.current().lines), "✓ Session  always shown", "Session always shows")
 	P.key(" ")
-	equal(P.panel.hidden_tabs.Info, nil, "Info cannot be hidden")
+	equal(P.panel.hidden_tabs.Session, nil, "Session cannot be hidden")
 	P.key("j") -- Changes
 	P.key("j") -- Artifacts
 	P.key(" ") -- hide Artifacts
+	P.key("j") -- Dashboard
 	P.key("j") -- Tasks
-	P.key("K") -- move Tasks above Artifacts
+	P.key("K") -- move Tasks above Dashboard
+	P.key("K") -- and above Artifacts
 	has(plain(P.current().lines), "○ Artifacts", "a hidden tab")
-	-- Clickable ↑↓ buttons and Shift+arrows reorder tabs too (including Info).
+	-- Clickable ↑↓ buttons and Shift+arrows reorder tabs too (including Session).
 	local tv = P.current()
 	local tasks_row
 	for line_no, a in pairs(tv.actions) do
@@ -2754,10 +2761,10 @@ return {
 		end
 	end
 	equal(up_action ~= nil, true, "clickable ↑ action on movable tab")
-	P.act(up_action) -- move Tasks above Changes (now Info, Tasks, Changes, Artifacts, ...)
-	P.key("shift_down") -- move Tasks back below Changes (now Info, Changes, Tasks, Artifacts, ...)
+	P.act(up_action) -- move Tasks above Changes (now Session, Tasks, Changes, Artifacts, ...)
+	P.key("shift_down") -- move Tasks back below Changes (now Session, Changes, Tasks, Artifacts, ...)
 	P.key("escape")
-	equal(table.concat(P.tabs, " "), "Info Changes a-broken.lua Notes Faulty d-info.lua", "the tabs shown, in order")
+	equal(table.concat(P.tabs, " "), "Session Changes Dashboard a-broken.lua Notes Faulty d-info.lua", "the tabs shown, in order")
 	local f = assert(io.open(panel_base .. "settings.json", "rb"))
 	local saved = rex.json.decode(f:read("*a"))
 	f:close()
@@ -2769,12 +2776,12 @@ return {
 	P.key("j") -- Tasks
 	P.key(" ") -- show Tasks
 	equal(P.tabs[3], "Tasks", "a tab hidden by default, shown")
-	-- Info itself can also be moved down in the tab order.
+	-- Session itself can also be moved down in the tab order.
 	P.key("k") -- Changes
-	P.key("k") -- Info
-	P.key("J") -- move Info to position 2
-	equal(P.tabs[1] .. " " .. P.tabs[2], "Changes Info", "Info can be reordered")
-	P.key("K") -- move Info back to position 1
+	P.key("k") -- Session
+	P.key("J") -- move Session to position 2
+	equal(P.tabs[1] .. " " .. P.tabs[2], "Changes Session", "Session can be reordered")
+	P.key("K") -- move Session back to position 1
 	P.key("j")
 	P.key("j")
 	P.key(" ") -- re-hide Tasks
@@ -2967,5 +2974,146 @@ do
 	REX_HUB_STATE_DIR = nil
 	real.exec({ "rm", "-rf", hub_dir })
 	rex = stub
+end
+
+-- The Dashboard tab: states, order, and the boxes, side by side when wide.
+do
+	local D = P.plugins.Dashboard.tab
+	equal(D.rfc3339("2026-11-30T19:17:20.2+01:00"), D.rfc3339("2026-11-30T18:17:20Z"), "a time with an offset")
+	equal(D.rfc3339("yesterday"), nil, "not a time")
+	equal(D.rfc3339("1970-01-01T00:00:00Z"), 0, "the epoch")
+	equal(D.rfc3339("2026-03-29T01:30:00Z"), 1774747800, "across a change to summer time")
+	equal(D.plain("a\27]8;;http://x\7b\27[1;31mc\194\155d\nе"), "abcd е", "escapes and controls dropped, text kept")
+	local claude, agy = P.agents.claude, P.agents.agy
+	local where = { session_id = "session:1", session_label = "work", window_id = "window:1", window_label = "api", block_id = "block:1" }
+	local rows = D.sort({
+		D.row(claude, { name = "idle one", status = {} }, nil, where),
+		D.row(agy, { working = true, model = "gemini-4-neon-high", status = { used = 72 }, cwd = "/src/app" }, nil, where),
+		D.row(claude, { name = "asks", status = { used = 14 } }, { state = "blocked", kind = "permission", msg = "Run\27[2J rm?\nyes", updated_at = "2026-11-30T18:17:20Z" }, where),
+		D.row(claude, {}, { state = "nonsense" }, where),
+	})
+	equal(rows[1].state, "blocked", "the agent that needs you first")
+	equal(rows[2].state, "working", "a working session without a status record")
+	equal(rows[3].title, "idle one", "idle ones last, in their order")
+	equal(rows[4].state, "idle", "an unknown state is idle")
+	hasnt(rows[1].msg, "\27", "no escapes from the agent")
+	D.dash.rows = nil
+	equal(D.badge(), nil, "no badge before a refresh")
+	D.dash.rows = rows
+	equal(D.badge(), 1, "a badge for the agent that needs you")
+	has(plain({ (D.counts(rows)) }), "1 needs you · 1 working · 2 idle", "the counts")
+	local now = D.rfc3339("2026-11-30T18:22:20Z")
+	local narrow = D.lines(rows, 60, { scope = "all", selected = 2, now = now })
+	local text = plain(narrow)
+	has(text, "╭ Claude · asks", "a box titled with the agent and its session")
+	has(text, "● needs you · 5m ╮", "the state and the age of the report")
+	has(text, "Run rm? yes", "what it waits for")
+	has(text, "ctx ▰▱▱▱▱▱▱▱ 14%", "the context in use")
+	has(text, "⌂ /src/app", "the folder")
+	has(text, "work › api", "where it is, with all sessions")
+	has(narrow[narrow.first_line[2]], "\27[7m", "the selected agent's title stands out")
+	equal(narrow.actions[narrow.first_line[2] + 1].ranges[1].action.index, 2, "a box's lines go to its agent")
+	hasnt(plain(D.lines(rows, 60, { scope = "session" })), "work ›", "no session name for this session")
+	local wide = D.lines(rows, 160, { scope = "all", now = now })
+	equal(wide.first_line[2], wide.first_line[1], "boxes side by side when wide")
+	equal(wide.actions[wide.first_line[1]].ranges[2].action.index, 2, "a click on the second box")
+	for _, line in ipairs(wide) do
+		equal(P.width(line) <= 160, true, "a row of boxes fits")
+	end
+	has(text, "NEEDS YOU · 1", "a heading for each state")
+	has(text, "IDLE · 2", "with how many agents are in it")
+
+	-- A click selects an agent; a second click on it goes to it.
+	local jumped
+	local jump = D.jump
+	D.jump = function(r) jumped = r end
+	D.dash.selected = 1
+	D.act({ kind = "jump", index = 3 })
+	equal(D.dash.selected, 3, "the first click selects")
+	equal(jumped, nil, "and stays")
+	D.act({ kind = "jump", index = 3 })
+	equal(jumped, rows[3], "a click on the selected agent goes to it")
+	D.jump = jump
+
+	-- State changes go to the Activity box, newest first.
+	D.dash.events = {}
+	D.note_changes(nil, rows, now)
+	equal(#D.dash.events, 4, "every agent when the tab opens")
+	local moved = { { block_id = rows[1].block_id, state = "working", agent = "claude", title = "asks" } }
+	D.note_changes(rows, moved, now + 5)
+	equal(D.dash.events[1].state, "working", "a change, first")
+	local view = D.view(80)
+	has(plain({ view.footer }), "↑↓ select", "the keys, at the bottom")
+	equal(view.pinned[2], "", "a blank line where they were")
+
+	-- The full view adds the selected agent's details and the Activity box.
+	local details = plain(D.details(rows[1], 120, 20, now + 5))
+	has(details, "No session found for this Claude.", "no session to read")
+	has(details, "Activity", "the Activity box")
+	has(details, "now     working   asks", "a change in it")
+	-- Working before done before idle; in a state, the latest report first.
+	local function at(state, updated, name)
+		return { state = state, updated = updated, title = name, block_id = name }
+	end
+	local order = D.sort({ at("idle", 5, "i"), at("done", 1, "d-old"), at("working", 2, "w"), at("done", 9, "d-new"), at("blocked", 3, "b") })
+	local names = {}
+	for i, r in ipairs(order) do
+		names[i] = r.title
+	end
+	equal(table.concat(names, " "), "b w d-new d-old i", "states, then the latest first")
+	equal(D.newest(order), 3, "the agent that reported last")
+
+	-- The full view fills the screen without scrolling.
+	local only, prows = P.panel.only, P.panel.rows
+	P.panel.only, P.panel.rows = "Dashboard", 40
+	D.dash.rows, D.dash.selected = rows, 1
+	local full = D.view(160)
+	equal(#full.lines, 40 - 5, "the lines fill the page exactly")
+	has(plain(full.lines), "LOG", "the selected agent's log")
+	hasnt(plain(full.lines), "GATE", "and no other Session box")
+	P.panel.only, P.panel.rows = only, prows
+	D.dash.events = {}
+	D.dash.rows = nil
+
+	-- A refresh: helper panes skipped, other sessions attached, and a light
+	-- refresh, while another tab is open, keeps each card's details.
+	local saved = { call = rex.call, block_call = rex.block.call, session = P.agents.session, in_process = P.agents.in_process, tab = P.panel.tab }
+	local attached, asked = {}, {}
+	rex.call = function(method, args)
+		if method == "session.list" then
+			return { sessions = { { session_id = "session:a", label = "work" } } }
+		elseif method == "session.attach" then
+			attached[args.session_id] = true
+			return {}
+		elseif method == "session.view" then
+			return { windows = { { window_id = "window:a", label = "api", layers = { { blocks = {
+				{ block_id = "block:agent", creator_name = "com.superlogical.terminal" },
+				{ block_id = "block:side", creator_name = "com.superlogical.terminal", label = "Sidecar: app" },
+			} } } } } }
+		end
+	end
+	rex.block.call = function(_, method, where)
+		asked[where.block_id] = true
+		if method == "program_status" then
+			return { records = { { state = "working", msg = "Reading" } } }
+		end
+		return { foreground = { argv0 = "claude", pid = 7 } }
+	end
+	P.agents.in_process = function() return claude end
+	P.agents.session = function() return claude, { name = "full", model = "claude-opus-5-5", status = { used = 40 } } end
+	P.panel.tab = "Dashboard"
+	D.refresh()
+	equal(#D.dash.rows, 1, "one agent")
+	equal(asked["block:side"], nil, "a sidecar pane isn't asked")
+	equal(attached["session:a"], true, "another session is attached")
+	equal(D.dash.rows[1].used, 40, "a full refresh reads the session")
+	P.agents.session = function() error("not in a light refresh") end
+	P.panel.tab = "Session"
+	D.refresh()
+	equal(D.dash.rows[1].title, "full", "a light refresh keeps the title")
+	equal(D.dash.rows[1].used, 40, "and the context")
+	equal(D.dash.rows[1].msg, "Reading", "and takes the new status")
+	rex.call, rex.block.call, P.agents.session, P.agents.in_process, P.panel.tab = saved.call, saved.block_call, saved.session, saved.in_process, saved.tab
+	D.dash.rows = nil
 end
 return "rex-sidecar: all tests passed"
