@@ -4,7 +4,7 @@
 this folder which agent a pane runs and where its session is, so they never
 name an agent themselves. rex-resume uses it to find a Codex, agy, Pi or
 OpenCode pane's conversation. Five adapters ship today: Claude Code, Codex, the
-Antigravity CLI (`agy`), Pi and OpenCode. Adding another takes
+[Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) (`agy`), Pi and OpenCode. Adding another takes
 [one adapter and one parser](#adding-an-agent).
 
 **On this page:** [What ships](#what-ships) ·
@@ -160,6 +160,8 @@ pane:
   `codex login`, counts as a Codex until it exits.
 
 ## Antigravity CLI (agy)
+
+The [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) runs as `agy`.
 
 ### Setup
 

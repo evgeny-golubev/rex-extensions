@@ -76,7 +76,7 @@ A Codex is named after its thread. Its outfit shows its reasoning
 effort: a scientist for high or xhigh, a ninja for low or minimal, and a robot
 otherwise.
 
-An agy (Antigravity CLI) crab's outfit shows its effort
+An agy ([Antigravity CLI](https://github.com/google-antigravity/antigravity-cli)) crab's outfit shows its effort
 as a Codex's does. The effort comes from the model ID (`gemini-4-neon-high`),
 or from agy's status line script when the ID has none; without either, it's a
 robot. Each running agy subagent gets a light blue crab of its own.

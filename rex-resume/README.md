@@ -9,7 +9,7 @@ crash, supported conversations and allowed programs come back in their panes.
 | --- | --- |
 | Claude Code | `claude --resume <session>`: the same conversation, restarted by Rex itself |
 | Codex | `codex resume <thread>`: the same conversation, in the thread's folder |
-| Antigravity CLI | `agy --conversation <conversation>`: the same conversation, in its folder |
+| [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) | `agy --conversation <conversation>`: the same conversation, in its folder |
 | Pi | `pi --session <file>`: the same session, in its folder |
 | OpenCode | `opencode --session <session>`: the same session, in its folder |
 | nvim, less, htop, ssh and others | The same command, such as `nvim src/app.lua`, as your [settings](#settings) allow |

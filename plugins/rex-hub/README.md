@@ -24,7 +24,7 @@ ln -s ~/.config/rex/extensions/plugins/rex-hub/skills/rex-hub ~/.claude/skills/r
 
 ### Antigravity CLI (`agy`)
 
-Link into `~/.gemini/config/skills/`:
+For the [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli), link into `~/.gemini/config/skills/`:
 
 ```sh
 mkdir -p ~/.gemini/config/skills
