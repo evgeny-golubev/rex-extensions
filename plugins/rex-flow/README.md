@@ -147,7 +147,7 @@ command (`git diff <base>...HEAD`) instead of pasting the diff, and the
 reviewer reads the code itself.
 
 - **In Rex with rex-hub:** the review runs in a minimized Hub pane, shown in
-  the sidecar's **Info → HUB** box, where you can open, watch or stop it.
+  the sidecar's **Session → HUB** box, where you can open, watch or stop it.
   With `use_hub=auto`, Hub is used when `REX_BLOCK` is set and
   `rex do hub_status` answers. A failed or stopped Hub run falls back to the
   CLI once.

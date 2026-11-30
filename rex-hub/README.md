@@ -6,7 +6,7 @@ test, the delegated agent runs in a real Rex floating layer inside the same tab
 instead of a blind shell script.
 
 - **Stay in control:** every delegated agent starts minimized in the same tab.
-  Expand it any time from `rex-sidecar`'s **Info → HUB** box (or via
+  Expand it any time from `rex-sidecar`'s **Session → HUB** box (or via
   **Hub: Toggle Delegated Agent**) to watch live output, approve a prompt, or
   steer it directly—then minimize it back.
 - **Two modes, chosen by the parent agent:**
@@ -54,7 +54,7 @@ rex do hub_stop id=claude-1795598212-589599
 
 ## Sidecar and Crab Pond integration
 
-- **`rex-sidecar` (Info → `HUB`):** the pane's delegated runs get their own
+- **`rex-sidecar` (Session → `HUB`):** the pane's delegated runs get their own
   box, apart from its own subagents in AGENTS: the latest 8, newest first, each
   with the agent's colour (`[codex]`, `[claude]`, `[agy]`, `[pi]`,
   `[opencode]`), its task, mode and time. Click a run for its status and float

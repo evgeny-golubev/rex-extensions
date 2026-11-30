@@ -5,7 +5,7 @@ description: Delegates tasks to another coding agent (claude, codex, agy, pi, or
 
 # Rex Hub — Delegating to Other Coding Agents
 
-When the user asks you to run another coding agent (`claude`, `codex`, `agy`, `pi`, or `opencode`), **do not** run it directly as a plain shell command (such as `codex exec ...` or `claude -p ...`). Always launch it through **Rex Hub** (`rex do hub_*`) so it runs in a minimized floating pane inside the current tab, appears in the sidecar's **Info → HUB** box, and lets the user expand, watch, approve, or steer it at any time.
+When the user asks you to run another coding agent (`claude`, `codex`, `agy`, `pi`, or `opencode`), **do not** run it directly as a plain shell command (such as `codex exec ...` or `claude -p ...`). Always launch it through **Rex Hub** (`rex do hub_*`) so it runs in a minimized floating pane inside the current tab, appears in the sidecar's **Session → HUB** box, and lets the user expand, watch, approve, or steer it at any time.
 
 ## Not for your own subagents
 
@@ -100,5 +100,5 @@ Do not leave finished interactive Hub agents open unless the user asks to keep t
 
 ### 5. User visibility & control
 
-- When a run returns before it ends (`wait=false`, `mode=interactive`, or `status: running` after the 25-second wait), tell the user the delegated agent and run ID in one short line (e.g., *"Started `codex` via Rex Hub (`codex-...`) in a minimized float — click it in Info → HUB to watch or steer."*).
+- When a run returns before it ends (`wait=false`, `mode=interactive`, or `status: running` after the 25-second wait), tell the user the delegated agent and run ID in one short line (e.g., *"Started `codex` via Rex Hub (`codex-...`) in a minimized float — click it in Session → HUB to watch or steer."*).
 - If `hub_run` fails because `hub_run` is not registered, tell the user that `require("extensions.rex-hub")` needs to be enabled in `~/.config/rex/init.lua` and `rex config reload` run.
