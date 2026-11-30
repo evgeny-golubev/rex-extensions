@@ -670,6 +670,14 @@ local ok2, err2 = pcall(function()
 	local _, tab_ranges = P.frame(P.tabs, "Changes", {}, 0, 40, 10, { badges = { Changes = "3" } })
 	local layout = { tabs = tab_ranges, hits = built.hits, pinned = 4, actions = built.actions, scroll = 0 }
 	equal(P.hit(layout, 2, 1).tab, "Session", "click a tab")
+	local geared, gear_ranges = P.frame(P.tabs, "Changes", {}, 0, 40, 10, { gear = {} })
+	has(plain({ (geared:match("^\27%[H(.-)\27%[K")) }), "⚙ ", "a gear at the right end of the tab bar")
+	equal(P.width((geared:match("^\27%[H(.-)\27%[K"))), 39, "the bar still fits")
+	equal(P.hit({ tabs = gear_ranges, hits = {}, pinned = 0, actions = {}, scroll = 0 }, 38, 1).kind, "tab_settings", "click the gear")
+	P.act({ kind = "tab_settings" })
+	equal(P.panel.arranging, 1, "the gear opens the tab settings")
+	P.act({ kind = "tab_settings" })
+	equal(P.panel.arranging, nil, "and closes them")
 	equal(P.hit(layout, 11, 1).tab, "Changes", "click the other tab")
 	equal(P.hit(layout, 2, 2), nil, "click the blank row")
 	equal(P.hit(layout, 38, 3).kind, "tree", "click the tree toggle")
@@ -3035,13 +3043,6 @@ do
 	equal(jumped, rows[3], "a click on the selected agent goes to it")
 	D.jump = jump
 
-	-- State changes go to the Activity box, newest first.
-	D.dash.events = {}
-	D.note_changes(nil, rows, now)
-	equal(#D.dash.events, 4, "every agent when the tab opens")
-	local moved = { { block_id = rows[1].block_id, state = "working", agent = "claude", title = "asks" } }
-	D.note_changes(rows, moved, now + 5)
-	equal(D.dash.events[1].state, "working", "a change, first")
 	local view = D.view(80)
 	has(plain({ view.footer }), "↑↓ select", "the keys, at the bottom")
 	equal(view.pinned[2], "", "a blank line where they were")
@@ -3049,8 +3050,55 @@ do
 	-- The full view adds the selected agent's details and the Activity box.
 	local details = plain(D.details(rows[1], 120, 20, now + 5))
 	has(details, "No session found for this Claude.", "no session to read")
-	has(details, "Activity", "the Activity box")
-	has(details, "now     working   asks", "a change in it")
+	has(details, "LAST ACTIVITY (1 HOUR)", "the Activity box")
+	has(details, "Loading runs…", "before any transcript is read")
+
+	-- Every run of every agent, by when it started: a finished one with its
+	-- length, an interrupted one, and the current one still counting.
+	local t0 = D.rfc3339("2026-11-30T10:00:00Z")
+	local runs_st = P.new_state("pi")
+	runs_st.runs = { { at = t0 - 7200, text = "Too old", ms = 60000 }, { at = t0, text = "Write the guide", ms = 720000 }, { at = t0 + 800, text = "Fix\nthe links" }, { at = t0 + 840, text = "Add v1 docs" } }
+	local other = P.new_state("codex")
+	other.runs = { { at = t0 + 60, text = "Add a guard", ms = 30000 } }
+	D.sessions["/t/pi"], D.sessions["/t/cx"] = runs_st, other
+	local run_rows = {
+		{ agent = "pi", agent_name = "Pi", title = "guide", session_label = "docs", state = "working", sess = { transcript = "/t/pi" } },
+		{ agent = "codex", agent_name = "Codex", session_label = "", state = "idle", sess = { transcript = "/t/cx" } },
+	}
+	local run_lines, total = D.activity_lines(run_rows, 70, t0 + 900)
+	local steps = plain(run_lines)
+	equal(total, 4, "each run of the last hour, not just the last")
+	hasnt(steps, "Too old", "nothing older than an hour")
+	local long = P.new_state("pi")
+	long.runs = { { at = t0 - 9000, text = "Long job" } }
+	D.sessions["/t/long"] = long
+	has(plain((D.activity_lines({ { agent = "pi", agent_name = "Pi", session_label = "docs", state = "working", sess = { transcript = "/t/long" } } }, 70, t0 + 900))),
+		"Long job", "but a run still going, whenever it began")
+	-- An agent still working when its last turn has ended, as when a
+	-- background job's report woke it, is running.
+	long.runs = { { at = t0, text = "Woken", ms = 60000 } }
+	has(plain((D.activity_lines({ { agent = "pi", agent_name = "Pi", session_label = "docs", state = "working", sess = { transcript = "/t/long" } } }, 70, t0 + 900))),
+		"running 15m", "the agent's state wins for its last run")
+	D.sessions["/t/long"] = nil
+	has(steps, "✓ docs · guide › Write the guide", "a finished run, with the agent's session and the prompt")
+	has(steps, "12m", "and how long it took")
+	has(steps, "○ docs · guide › Fix the links", "a run stopped by the next prompt")
+	has(steps, "running 1m", "the current run, still counting")
+	equal(D.duration(55) .. " " .. D.duration(720) .. " " .. D.duration(3900), "55s 12m 1h05m", "run lengths")
+	has(steps, "✓ Codex · Codex › Add a guard", "the agent's type when its session has no name")
+	equal(steps:find("Add a guard", 1, true) < steps:find("Write the guide", 1, true), true, "newest first")
+	equal(steps:find("Fix the links", 1, true) < steps:find("Add a guard", 1, true), true, "across agents")
+	D.sessions["/t/pi"], D.sessions["/t/cx"] = nil, nil
+
+	-- A transcript's runs: one per prompt, ended by its turn.
+	local rs = P.new_state()
+	P.record(rs, { type = "user", timestamp = "2026-11-30T10:00:00Z", message = { content = "First" } })
+	P.record(rs, { type = "system", subtype = "turn_duration", durationMs = 20000, timestamp = "2026-11-30T10:01:30Z" })
+	P.record(rs, { type = "user", timestamp = "2026-11-30T10:05:00Z", message = { content = "Second" } })
+	equal(#rs.runs, 2, "a run for each prompt")
+	equal(rs.runs[1].ms, 90000, "the first ended with its turn, by the clock")
+	equal(rs.runs[2].ms, nil, "the second is still going")
+
 	-- Working before done before idle; in a state, the latest report first.
 	local function at(state, updated, name)
 		return { state = state, updated = updated, title = name, block_id = name }
@@ -3063,6 +3111,26 @@ do
 	equal(table.concat(names, " "), "b w d-new d-old i", "states, then the latest first")
 	equal(D.newest(order), 3, "the agent that reported last")
 
+	-- ← → move to the same place in the state column beside.
+	equal(D.beside(order, 3, -1), 2, "left from the first done agent to the working one")
+	equal(D.beside(order, 4, 1), 5, "right from the second done agent to the only idle one")
+	equal(D.beside(order, 1, -1), 1, "nothing left of the first column")
+
+	-- In the full view, a new selection shows at once; its log loads in a task.
+	do
+		local only, spawn = P.panel.only, P.spawn
+		local spawned
+		P.spawn = function(name, fn) spawned = name return true end
+		P.panel.only = "Dashboard"
+		D.dash.rows, D.dash.selected = rows, 1
+		D.act({ kind = "jump", index = 2 })
+		equal(D.dash.selected, 2, "selected at once")
+		equal(spawned, "dashboard log", "and its log loads in a task")
+		D.key("right")
+		equal(D.dash.selected, D.beside(rows, 2, 1), "→ moves to the next state")
+		P.panel.only, P.spawn = only, spawn
+	end
+
 	-- The full view fills the screen without scrolling.
 	local only, prows = P.panel.only, P.panel.rows
 	P.panel.only, P.panel.rows = "Dashboard", 40
@@ -3072,7 +3140,6 @@ do
 	has(plain(full.lines), "LOG", "the selected agent's log")
 	hasnt(plain(full.lines), "GATE", "and no other Session box")
 	P.panel.only, P.panel.rows = only, prows
-	D.dash.events = {}
 	D.dash.rows = nil
 
 	-- A refresh: helper panes skipped, other sessions attached, and a light

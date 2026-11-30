@@ -27,7 +27,7 @@ for i, s in ipairs(D.states) do
 	by_state[s.id] = s
 end
 
-local dash = { scope = "all", rows = nil, selected = 1, events = {} }
+local dash = { scope = "all", rows = nil, selected = 1 }
 D.dash = dash
 
 --- Seconds since 1970 of an RFC 3339 time, such as 2026-11-30T19:17:20.2+01:00.
@@ -325,42 +325,90 @@ function D.lines(rows, cols, opts)
 	return out
 end
 
---- The state changes seen since the tab opened, newest first.
-D.activity_max = 60
+--- Each agent's transcript, read into a state of its own: the Activity box
+--- lists their runs and the log shows the selected one's. Kept per transcript
+--- and read on from where it stopped.
+local states = {}
+D.sessions = states
 
-function D.note_changes(old, rows, now)
-	local before = {}
-	for _, r in ipairs(old or {}) do
-		before[r.block_id] = r.state
+--- How long a run took: 55s, 12m, 1h05m.
+function D.duration(seconds)
+	seconds = math.max(0, math.floor(seconds or 0))
+	if seconds < 60 then
+		return seconds .. "s"
+	elseif seconds < 3600 then
+		return math.floor(seconds / 60) .. "m"
 	end
-	for _, r in ipairs(rows) do
-		if before[r.block_id] ~= r.state then
-			table.insert(dash.events, 1, { at = old and now or (r.updated or now), state = r.state, agent = r.agent, name = r.title or r.agent_name })
+	return string.format("%dh%02dm", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60))
+end
+
+--- How far back the Activity box looks, in seconds.
+D.activity_window = 3600
+
+--- Each run of the agents in `rows` from the last hour, and a current one
+--- that began before it, newest first, one line each: when it started, how it ended, the agent's Rex session in
+--- its colour, its title and the prompt that started it, and on the right how
+--- long it took, or how long the current one has run.
+function D.activity_lines(rows, n, now)
+	local runs = {}
+	for _, r in ipairs(rows or {}) do
+		local st = r.sess and states[r.sess.transcript]
+		local list = st and st.runs or {}
+		for i, run in ipairs(list) do
+			local last = i == #list
+			local current = last and (r.state == "working" or r.state == "blocked")
+			if run.at and (run.at >= now - D.activity_window or current) then
+				runs[#runs + 1] = { run = run, row = r, last = last }
+			end
 		end
 	end
-	table.sort(dash.events, function(a, b) return a.at > b.at end)
-	while #dash.events > D.activity_max do
-		table.remove(dash.events)
+	table.sort(runs, function(a, b) return a.run.at > b.run.at end)
+	local out, last_hm = {}, nil
+	for _, x in ipairs(runs) do
+		local run, r = x.run, x.row
+		local theme = sidecar.themes[r.agent] or sidecar.themes.claude
+		local mark, right
+		-- The agent's own state wins for its last run: work can go on after the
+		-- turn ended, as when a background job's report wakes the agent.
+		if x.last and r.state == "working" then
+			mark, right = theme.accent .. "●", theme.accent .. "running " .. D.duration(now - run.at) .. c.reset
+		elseif x.last and r.state == "blocked" then
+			mark, right = c.red .. "●", c.red .. "needs you" .. c.reset
+		elseif x.last and r.state == "error" then
+			mark, right = c.orange .. "✕", c.orange .. "failed" .. c.reset
+		elseif run.ms then
+			mark, right = c.green .. "✓", c.dim .. D.duration(run.ms / 1000) .. c.reset
+		elseif x.last and r.state == "done" then
+			mark, right = c.green .. "✓", ""
+		else
+			mark, right = c.grey .. "○", c.dim .. "stopped" .. c.reset
+		end
+		local hm = os.date("%H:%M", run.at)
+		local when = hm ~= last_hm and (c.dim .. hm .. c.reset) or "     "
+		last_hm = hm
+		local where = r.session_label ~= "" and r.session_label or r.agent_name
+		local left = when .. " " .. mark .. c.reset .. " " .. theme.accent .. where .. c.reset .. c.dim .. " · " .. c.reset
+			.. theme.agent .. (r.title or r.agent_name) .. c.reset .. c.dim .. " › " .. plain(run.text) .. c.reset
+		out[#out + 1] = spread(left, right, n)
 	end
+	return out, #runs
 end
 
 local function activity_box(n_cols, height, now)
-	local rows_max = height - 2
 	local out = { actions = {} }
-	sidecar.box(out, out.actions, n_cols, c.grey, c.bold .. "Activity" .. c.reset, c.dim .. #dash.events .. " changes" .. c.reset, function(n)
-		if #dash.events == 0 then
-			out[#out + 1] = c.dim .. "No changes yet." .. c.reset
+	local running = 0
+	for _, r in ipairs(dash.rows or {}) do
+		running = running + (r.state == "working" and 1 or 0)
+	end
+	local lines, total = D.activity_lines(dash.rows, n_cols - 4, now)
+	local right = c.dim .. (running > 0 and (running .. " running · ") or "") .. total .. " runs" .. c.reset
+	sidecar.box(out, out.actions, n_cols, c.grey, c.bold .. "LAST ACTIVITY (1 HOUR)" .. c.reset, right, function(n)
+		if #lines == 0 then
+			out[#out + 1] = c.dim .. (dash.runs_read and "No runs in the last hour." or "Loading runs…") .. c.reset
 		end
-		for i, e in ipairs(dash.events) do
-			if i > rows_max then
-				break
-			end
-			local st = by_state[e.state]
-			local theme = sidecar.themes[e.agent] or sidecar.themes.claude
-			local colour = e.state == "working" and theme.accent or st.colour
-			local when = ago(now - e.at)
-			out[#out + 1] = c.dim .. fit(when == "now" and "now" or (when .. " ago"), 8) .. c.reset
-				.. colour .. fit(st.label, 10) .. c.reset .. theme.agent .. e.name .. c.reset
+		-- The newest at the top; the oldest give way.
+		for i = 1, math.min(#lines, height - 2) do
+			out[#out + 1] = lines[i]
 		end
 		for _ = #out, height - 2 do
 			out[#out + 1] = ""
@@ -368,11 +416,6 @@ local function activity_box(n_cols, height, now)
 	end)
 	return out
 end
-
---- The selected agent's Session tab: its transcript read into a state of its
---- own, kept per transcript and read on from where it stopped.
-local states = {}
-D.sessions = states
 
 local function read_details(r)
 	local sess = r and r.sess
@@ -404,6 +447,44 @@ local function to_height(box, height)
 	return box
 end
 
+--- Reads the selected agent's transcript in a task, so a new selection shows
+--- at once and its log follows. A task already running reads the selection
+--- it ends on.
+local function load_selected()
+	if not panel.only then
+		return
+	end
+	sidecar.spawn("dashboard log", function()
+		local r
+		repeat
+			r = dash.rows and dash.rows[dash.selected]
+			read_details(r)
+		until (dash.rows and dash.rows[dash.selected]) == r
+	end)
+end
+
+--- The selected agent in the next (`step` 1) or previous (-1) state column,
+--- at the same place in it, or the last one there.
+function D.beside(rows, selected, step)
+	local groups, at = {}, nil
+	for i, r in ipairs(rows) do
+		local g = groups[#groups]
+		if not g or g.state ~= r.state then
+			g = { state = r.state }
+			groups[#groups + 1] = g
+		end
+		g[#g + 1] = i
+		if i == selected then
+			at = { group = #groups, place = #g }
+		end
+	end
+	local target = at and groups[at.group + step]
+	if not target then
+		return selected
+	end
+	return target[math.min(at.place, #target)]
+end
+
 --- The selected agent's log, from its Session tab, beside the Activity box
 --- in the last column; `height` lines in all. When only one box fits across,
 --- they share the height, the log on top.
@@ -430,7 +511,7 @@ function D.details(r, cols, height, now, columns)
 		local note = not r and "Select an agent to see its log."
 			or not r.sess and ("No session found for this " .. r.agent_name .. ".")
 			or st and "Nothing in the log yet."
-			or ("Reading " .. r.agent_name .. "'s session…")
+			or ("Loading " .. r.agent_name .. "'s log…")
 		sidecar.box(log, log.actions, lw, c.grey, c.bold .. "LOG" .. c.reset, "", function()
 			log[#log + 1] = c.dim .. note .. c.reset
 		end)
@@ -546,7 +627,6 @@ function D.refresh()
 		end
 	end
 	local was = dash.rows and dash.rows[dash.selected]
-	D.note_changes(dash.rows, rows, os.time())
 	local first = dash.rows == nil
 	dash.rows = rows
 	for i, r in ipairs(rows) do
@@ -559,7 +639,16 @@ function D.refresh()
 	end
 	dash.selected = math.max(1, math.min(dash.selected, #dash.rows))
 	if panel.only then
+		-- The selected agent first, for its log; then, for their runs, the
+		-- others that reported in the last hour or haven't reported at all.
 		read_details(dash.rows[dash.selected])
+		local since = os.time() - D.activity_window
+		for _, r in ipairs(dash.rows) do
+			if not r.updated or r.updated >= since or r.state == "working" or r.state == "blocked" then
+				read_details(r)
+			end
+		end
+		dash.runs_read = true
 	end
 end
 
@@ -603,7 +692,7 @@ end
 
 function D.view(cols)
 	local scope = dash.scope == "all" and "All sessions" or "This session"
-	local keys = "↑↓ select · click select, again to go · Enter go · a scope" .. (panel.only and " · q close" or "")
+	local keys = (panel.only and "↑↓←→" or "↑↓") .. " select · click select, again to go · Enter go · a scope" .. (panel.only and " · q close" or "")
 	if width(keys) > cols then
 		keys = "↑↓ · click twice to go · a scope"
 	end
@@ -643,9 +732,7 @@ function D.select(i)
 		return
 	end
 	dash.selected = i
-	if panel.only then
-		read_details(dash.rows and dash.rows[i])
-	end
+	load_selected()
 end
 
 function D.act(action)
@@ -663,6 +750,8 @@ function D.key(k)
 		dash.selected = math.min(#rows, dash.selected + 1)
 	elseif k == "k" or k == "up" then
 		dash.selected = math.max(1, dash.selected - 1)
+	elseif panel.only and (k == "left" or k == "right" or k == "h" or k == "l") then
+		dash.selected = D.beside(rows, dash.selected, (k == "right" or k == "l") and 1 or -1)
 	elseif k == "\r" or k == "\n" then
 		D.jump(rows[dash.selected])
 	elseif k == "a" then
@@ -674,8 +763,8 @@ function D.key(k)
 	else
 		return false
 	end
-	if panel.only and dash.selected ~= before then
-		read_details(rows[dash.selected])
+	if dash.selected ~= before then
+		load_selected()
 	end
 	return true
 end

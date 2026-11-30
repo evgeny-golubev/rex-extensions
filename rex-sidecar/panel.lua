@@ -559,6 +559,9 @@ function M.new_state(parser)
 		partial = "",
 		seq = 0,
 		prompts = {},
+		--- One run per prompt: when it started and, once its turn ends, how
+		--- long it took (ms). The Dashboard's Activity box lists them.
+		runs = {},
 		last_prompt = 0,
 		responses = {},
 		tools = {},
@@ -598,6 +601,10 @@ function M.add_prompt(state, text)
 		return
 	end
 	state.prompts[#state.prompts + 1] = { text = text, seq = state.seq, at = state.at }
+	state.runs[#state.runs + 1] = { at = M.epoch(state.at), text = text, seq = state.turn.seq }
+	if #state.runs > 200 then
+		table.remove(state.runs, 1)
+	end
 	M.log(state, "main", "› " .. text)
 	state.last_prompt = state.seq
 end
@@ -705,8 +712,20 @@ local function parser_of(t)
 end
 
 --- Adds one transcript record to the state.
+--- The current run ends with its turn. Its length is by the clock, from the
+--- prompt to the record that ended the turn: an agent's own turn length can
+--- leave out time, such as waiting for tools.
+local function end_run(state)
+	local run = state.runs[#state.runs]
+	if run and not run.ms and state.turn.ms and state.turn.seq == run.seq then
+		local ended = M.epoch(state.at)
+		run.ms = (ended and run.at and ended >= run.at) and (ended - run.at) * 1000 or state.turn.ms
+	end
+end
+
 function M.record(state, r)
 	parser_of(state).record(state, r)
+	end_run(state)
 end
 
 --- Adds the complete lines of a chunk of transcript to the state. The parser
@@ -729,6 +748,7 @@ function M.feed(state, chunk)
 			local ok, r = pcall(rex.json.decode, line)
 			if ok and type(r) == "table" then
 				parser.record(state, r)
+				end_run(state)
 			end
 		end
 		pos = nl + 1
@@ -2159,8 +2179,9 @@ end
 
 
 --- The tab bar, with where the shown lines are when they don't all fit, and the
---- columns each tab takes.
-function M.tab_bar(tabs, active, cols, position, badges)
+--- columns each tab takes. With `gear`, a ⚙ at the right end opens the tab
+--- settings; `gear.on` shows them open.
+function M.tab_bar(tabs, active, cols, position, badges, gear)
 	local parts, ranges, column = {}, {}, 1
 	for _, name in ipairs(tabs) do
 		local badge = badges and badges[name]
@@ -2170,11 +2191,25 @@ function M.tab_bar(tabs, active, cols, position, badges)
 		column = column + M.width(label) + 1
 	end
 	local bar = table.concat(parts, " ")
+	local room = gear and cols - 3 or cols
 	local hint = position or ""
-	if hint ~= "" and M.width(bar) + M.width(hint) + 2 <= cols then
-		bar = bar .. string.rep(" ", cols - M.width(bar) - M.width(hint)) .. dim .. hint .. reset
+	if hint ~= "" and M.width(bar) + M.width(hint) + 2 <= room then
+		bar = bar .. string.rep(" ", room - M.width(bar) - M.width(hint)) .. dim .. hint .. reset
 	end
-	return M.clip(bar, cols), ranges
+	bar = M.clip(bar, room)
+	if gear then
+		local w = M.width(bar)
+		bar = bar .. string.rep(" ", room - w) .. " " .. (gear.on and ("\27[7m⚙" .. reset) or (dim .. "⚙" .. reset)) .. " "
+		for i = #ranges, 1, -1 do
+			if ranges[i].from > room then
+				table.remove(ranges, i)
+			else
+				ranges[i].to = math.min(ranges[i].to, room)
+			end
+		end
+		ranges[#ranges + 1] = { from = room + 1, to = cols, action = { kind = "tab_settings" } }
+	end
+	return bar, ranges
 end
 
 --- The rows left for a tab's lines, under the tab bar, its blank row and any
@@ -2194,7 +2229,7 @@ function M.frame(tabs, active, lines, scroll, cols, rows, opts)
 	local page = M.page(rows, #pinned + (opts.footer and 1 or 0))
 	local last = math.min(#lines, scroll + page)
 	local position = #lines > page and string.format("%d–%d of %d", scroll + 1, last, #lines) or nil
-	local bar, ranges = M.tab_bar(tabs, active, cols, position, opts.badges)
+	local bar, ranges = M.tab_bar(tabs, active, cols, position, opts.badges, opts.gear)
 	local out = { bar, "" }
 	for _, line in ipairs(pinned) do
 		out[#out + 1] = M.clip(line, cols)
@@ -3063,7 +3098,12 @@ local function draw()
 			badges[name] = ok and badge and tostring(badge) or nil
 		end
 	end
-	local frame, ranges = M.frame(M.tabs, panel.tab, c.lines, s, panel.cols, panel.rows, { pinned = c.pinned, footer = c.footer, badges = badges })
+	local frame, ranges = M.frame(M.tabs, panel.tab, c.lines, s, panel.cols, panel.rows, {
+		pinned = c.pinned,
+		footer = c.footer,
+		badges = badges,
+		gear = not panel.only and { on = panel.arranging ~= nil } or nil,
+	})
 	panel.layout = { tabs = ranges, hits = c.hits, pinned = #c.pinned, actions = c.actions, scroll = s }
 	local clear = panel.clear_screen and "\27[2J" or ""
 	panel.clear_screen = nil
@@ -3249,7 +3289,9 @@ end
 
 local function act(action)
 	local plugin = plugins[panel.tab]
-	if action.kind == "show_tab" then
+	if action.kind == "tab_settings" then
+		panel.arranging, panel.cache = not panel.arranging and 1 or nil, nil
+	elseif action.kind == "show_tab" then
 		toggle_tab(action.name, action.at)
 	elseif action.kind == "move_tab" then
 		move_tab(action.at, action.step)
