@@ -58,7 +58,7 @@ when the agent exits.
 
 ![The Search Panel float, listing files, Jira keys, pull requests and links, with made-up data](docs/search-panel.png)
 
-![The full Agent Dashboard with made-up data: Claude, Codex, agy, Pi and OpenCode agents grouped under Needs you, Working, Done and Idle, the selected Codex agent's log, and the Activity box with recent state changes](docs/rex-dashboard.png)
+![The full Agent Dashboard with made-up data: Claude, Codex, agy, Pi and OpenCode agents grouped under Needs you, Working, Done and Idle, the selected Codex agent's log, and the Last activity box with the runs of the last hour](docs/rex-dashboard.png)
 
 [Tabs, keys and setup →](rex-sidecar/README.md)
 

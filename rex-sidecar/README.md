@@ -236,10 +236,15 @@ the top line, switches between all sessions and this one.
 opens the same tab in a large float over the tab, and closes it again. The
 states sit side by side, as many as fit. Under them, filling the rest of the
 float, are the selected agent's LOG from its Session tab, read from its
-transcript, and in the last column an **Activity** box with the state changes
-seen since the float opened.
+transcript, and in the last column a **Last activity (1 hour)** box with every
+run of every agent that started in the last hour, and any still going, newest
+first, read like the log. A run is one prompt and the work it set off,
+read from the agent's transcript. Each line has the agent's Rex
+session in its colour, its title and the prompt, then how long the run took,
+`stopped` when the next prompt cut it short, or how long the current one has
+been running.
 
-![The full Agent Dashboard with made-up data: agents grouped under Needs you, Working, Done and Idle, each box in its agent's colours; the selected Codex agent's log; and the Activity box with recent state changes](../docs/rex-dashboard.png)
+![The full Agent Dashboard with made-up data: agents grouped under Needs you, Working, Done and Idle, each box in its agent's colours; the selected Codex agent's log; and the Last activity box with the runs of the last hour](../docs/rex-dashboard.png)
 Going to an agent closes the float, and so do `q` and `Esc`. To use another
 key, bind `rex_sidecar_dashboard` in `~/.config/rex/init.lua`:
 
@@ -662,7 +667,7 @@ need the pane focused.
 | `a` | On Dashboard, all sessions or this one |
 | `Space` `b`, `Page Down` `Page Up` | Scroll a page |
 | `g` | Back to the top |
-| `,` | Open the [tab settings](#tab-settings) |
+| `,` | Open the [tab settings](#tab-settings), as the `⚙` at the right of the tab bar does |
 
 The task tabs have [keys of their own](#keys). A tab gets each key before
 the pane does.
@@ -672,7 +677,7 @@ doesn't select text in it.
 
 ## Tab settings
 
-`,` lists every tab. A shown tab has `✓`. Session always shows, but can be
+`,`, or a click on the `⚙` at the right of the tab bar, lists every tab. A shown tab has `✓`. Session always shows, but can be
 moved like the others.
 
 - `j` `k` select a tab.

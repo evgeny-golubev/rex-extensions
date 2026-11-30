@@ -3,6 +3,17 @@
 Releases are tagged `vX.Y.Z` on GitHub. The skills keep their own versions,
 in each plugin's `plugin.json`.
 
+## v1.7.1 — 2026-11-30
+
+### rex-sidecar
+
+- The full Agent Dashboard: `←` `→` move between the state columns, a new
+  selection shows at once and its log loads after, and the Activity box is
+  now **Last activity (1 hour)**: every run of every agent from the last hour,
+  newest first, with its Rex session, title, prompt and length, or how long
+  it has been running.
+- A `⚙` at the right of the tab bar opens the tab settings.
+
 ## v1.7.0 — 2026-11-30
 
 A Dashboard for every coding agent in Rex, as a sidecar tab and full size in
