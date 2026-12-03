@@ -18,7 +18,19 @@ return function(P)
 		return text
 	end
 
+	--- The plan run an exec skill's command starts.
+	local function start_plan(state, name, args)
+		state.plan = P.plans.start(name, args, state.root, P.epoch(state.at)) or state.plan
+	end
+
 	local function add_prompt(state, text)
+		if text:match("^%s*%[Request interrupted") then
+			P.stop_turn(state)
+		end
+		local command = text:match("<command%-name>(.-)</command%-name>")
+		if command then
+			start_plan(state, command, text:match("<command%-args>(.-)</command%-args>"))
+		end
 		text = R.prompt_text(text)
 		if text then
 			P.add_prompt(state, text)
@@ -163,6 +175,9 @@ return function(P)
 				P.log(state, "main", tool.name .. " → " .. P.short_path(path, state.root))
 			end
 		elseif tool.name == "Bash" then
+			if state.plan and not failed and P.plans.finishes(state.plan, input.command) then
+				state.plan.done_at = P.epoch(state.at)
+			end
 			P.command_ran(state, input.command, failed, (text:gsub("^Exit code (%d+)\n?", "exit %1: ")), false, input.description)
 		elseif tool.name == "Read" and not failed and input.file_path then
 			if not tostring(input.file_path):find("/tool%-results/") then
@@ -222,6 +237,10 @@ return function(P)
 		for _, item in ipairs(type(message.content) == "table" and message.content or {}) do
 			if item.type == "text" and item.text and item.text:match("%S") then
 				P.reply(state, item.text)
+				local phase = state.plan and item.text:match("%-%-%- Review phase (%d+: .-) %-%-%-")
+				if phase then
+					state.plan.phase = "review " .. P.first_line(phase)
+				end
 			elseif item.type == "server_tool_use" and tostring(item.name):lower():match("advisor") then
 				state.consults[#state.consults + 1] = { id = item.id, at = P.epoch(state.at) }
 				P.log(state, "advisor", "consulted")
@@ -235,6 +254,11 @@ return function(P)
 			elseif item.type == "tool_use" then
 				local input = type(item.input) == "table" and item.input or {}
 				state.tools[item.id] = { name = item.name, input = input }
+				if item.name == "Skill" then
+					start_plan(state, input.skill, input.args)
+				elseif state.plan and not state.plan.done_at then
+					P.plans.touch(state.plan, input, P.epoch(state.at))
+				end
 				if item.name == "Monitor" then
 					state.monitor_names[item.id] = input.description or "monitor"
 				end
@@ -257,6 +281,17 @@ return function(P)
 		end
 	end
 
+	--- Ends the turn with Claude's final message: Claude Code records no
+	--- turn_duration for many turns. The message's later records move the end.
+	local function final_message(state, record)
+		local reason = record.message and record.message.stop_reason
+		local turn, at = state.turn, P.epoch(state.at)
+		if (reason == "end_turn" or reason == "stop_sequence") and turn.at and at and (not turn.ms or turn.final == record.message.id) then
+			turn.ms = math.max(0, at - turn.at) * 1000
+			turn.final = record.message.id or true
+		end
+	end
+
 	local function user(state, record)
 		if record.isCompactSummary then
 			return
@@ -269,7 +304,11 @@ return function(P)
 			if c:find("<teammate-message", 1, true) then
 				R.teammate_notice(state, c, P.epoch(record.timestamp))
 			end
-			if not record.isMeta then
+			-- A command Claude Code runs itself, such as /reload-plugins, follows
+			-- a caveat and starts no turn.
+			local is_local = state.local_command and c:find("<command-name>", 1, true)
+			state.local_command = c:find("<local-command-caveat>", 1, true) ~= nil
+			if not record.isMeta and not is_local then
 				add_prompt(state, c)
 			end
 		elseif type(c) == "table" then
@@ -309,6 +348,7 @@ return function(P)
 		end
 		if r.type == "assistant" then
 			assistant(state, r)
+			final_message(state, r)
 		elseif r.type == "user" then
 			user(state, r)
 		elseif r.type == "permission-mode" then
@@ -331,8 +371,9 @@ return function(P)
 			P.log(state, "main", "Compacted context", "lifecycle")
 		elseif r.type == "system" and r.subtype == "turn_duration" then
 			state.claude_ms = state.claude_ms + (tonumber(r.durationMs) or 0)
-			if state.turn.at and not state.turn.ms then
+			if state.turn.at and (not state.turn.ms or state.turn.final) then
 				state.turn.ms = tonumber(r.durationMs)
+				state.turn.final = nil
 			end
 		end
 	end

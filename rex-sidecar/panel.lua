@@ -13,6 +13,7 @@ local home = os.getenv("HOME") or ""
 local dir = debug.getinfo(1, "S").source:match("^@?(.*/)") or "./"
 local settings = dofile(dir .. "settings.lua")
 local agents = dofile(dir .. "../agents/init.lua")
+local plans = dofile(dir .. "plan.lua")
 local mentions = dofile(dir .. "mentions.lua")
 local leaf = dofile(dir .. "leaf.lua")
 local hub_ok, hub_core = pcall(dofile, dir .. "../rex-hub/core.lua")
@@ -685,6 +686,15 @@ function M.reply(state, text)
 	end
 end
 
+--- Ends the running turn, at the latest record, when its agent records no length.
+function M.stop_turn(state)
+	local at = M.epoch(state.at)
+	if state.turn.at and not state.turn.ms and at then
+		state.turn.ms = math.max(0, at - state.turn.at) * 1000
+		state.turn.stopped = true
+	end
+end
+
 --- Adds a tool call to a subagent's latest three.
 function M.agent_tool(a, name, target)
 	target = tostring(target or "")
@@ -696,6 +706,7 @@ end
 
 M.mentions = mentions
 M.agents = agents
+M.plans = plans
 M.first_line, M.short_path, M.each_line = first_line, short_path, each_line
 
 --- A reader for each agent's transcripts, by adapter ID; see parsers/.
@@ -717,7 +728,7 @@ end
 --- leave out time, such as waiting for tools.
 local function end_run(state)
 	local run = state.runs[#state.runs]
-	if run and not run.ms and state.turn.ms and state.turn.seq == run.seq then
+	if run and (not run.ms or state.turn.final) and state.turn.ms and not state.turn.stopped and state.turn.seq == run.seq then
 		local ended = M.epoch(state.at)
 		run.ms = (ended and run.at and ended >= run.at) and (ended - run.at) * 1000 or state.turn.ms
 	end
@@ -1615,18 +1626,93 @@ function M.agent_running(a, now)
 	return not a.finished and not (a.last and now - a.last > 300)
 end
 
---- The subagents as swimlanes on one time axis, the latest 8, newest first.
+--- The rows of a list, oldest first, that its box shows: every live one, and
+--- the latest past ones up to 5 rows in all. Returns their indexes.
+local function latest_rows(list, live)
+	local room = 5
+	for _, x in ipairs(list) do
+		room = room - (live(x) and 1 or 0)
+	end
+	local out = {}
+	for i = #list, 1, -1 do
+		if live(list[i]) then
+			out[#out + 1] = i
+		elseif room > 0 then
+			room = room - 1
+			out[#out + 1] = i
+		end
+	end
+	return out
+end
+
+--- Whether a list has something to show: a live row, or one from the last 24
+--- hours. `at` gives a row's latest time.
+local function fresh(list, live, at, now)
+	for _, x in ipairs(list) do
+		if live(x) or now - (at(x) or 0) <= 86400 then
+			return true
+		end
+	end
+	return false
+end
+
+local plan_marks = { done = mint .. "✓", waiting = grey .. "○" }
+
+--- The plan the session runs or just finished (from plan.lua's view): its
+--- progress, review phase and tasks. No box without one.
+local function plan_box(out, state, cols, o)
+	local view = o.plan
+	if not view then
+		return
+	end
+	local theme = theme_of(state)
+	local status = view.state == "done" and (mint .. "✓ done" .. reset)
+		or view.state == "running" and (theme.accent .. "● running" .. reset)
+		or (dim .. "paused" .. reset)
+	section(out, cols, "Plan", { colour = theme.accent, gradient = theme.gradient, title = "PLAN", status = status }, function(n)
+		out[#out + 1] = M.clip(bold .. view.name .. reset, n)
+		if view.total > 0 then
+			local count = bold .. view.done .. "/" .. view.total .. reset
+			local w = math.max(3, math.min(20, n - M.width(count) - 1))
+			flow(out, { cells(view.done / view.total, w, theme.accent, nil, nil, theme.gradient) .. " " .. count, view.phase and (dim .. view.phase .. reset) }, n)
+		end
+		local rows, done, waiting = plans.shown(view.tasks)
+		for _, t in ipairs(rows) do
+			local mark = t.state == "running" and (theme.accent .. "●") or plan_marks[t.state]
+			local text = t.id .. " " .. t.title
+			out[#out + 1] = M.clip(mark .. reset .. " " .. (t.state == "done" and (dim .. text .. reset) or text), n)
+		end
+		local rest = {}
+		if waiting > 0 then
+			rest[#rest + 1] = "+" .. waiting .. " waiting"
+		end
+		if done > 0 then
+			rest[#rest + 1] = "+" .. done .. " done"
+		end
+		if #rest > 0 then
+			out[#out + 1] = dim .. table.concat(rest, " · ") .. reset
+		end
+	end)
+end
+
+--- The subagents as swimlanes on one time axis, the running ones and the
+--- latest past ones up to 5, newest first.
 --- A running one has a pulsing ● and its lane in lavender. A click on a lane
 --- opens its type, context, steps, last tool calls and answer.
 local function agents_box(out, state, cols, o)
 	local agents = o.agents or {}
-	if #agents == 0 then
+	local function is_live(a)
+		return M.agent_running(a, o.now)
+	end
+	if not fresh(agents, is_live, function(a)
+		return a.last or a.start or o.now
+	end, o.now) then
 		return
 	end
 	local running = 0
 	local from, to = math.huge, 0
-	local first = math.max(1, #agents - 7)
-	for i = first, #agents do
+	local rows = latest_rows(agents, is_live)
+	for _, i in ipairs(rows) do
 		local a = agents[i]
 		if a.start then
 			from = math.min(from, a.start)
@@ -1643,7 +1729,7 @@ local function agents_box(out, state, cols, o)
 		local label_w = math.max(8, math.floor(n * 0.4))
 		local time_w = 7
 		local bar_w = n - label_w - time_w - 2
-		for i = #agents, first, -1 do
+		for _, i in ipairs(rows) do
 			local a = agents[i]
 			local pulse = math.floor(o.now) % 2 == 0 and (bold .. agent_c .. "●") or (agent_c .. "●")
 			local live = M.agent_running(a, o.now)
@@ -1682,12 +1768,18 @@ local function agents_box(out, state, cols, o)
 	end)
 end
 
---- Delegated rex-hub runs of this pane, newest first: the latest 8, each with
---- its agent, task, mode and time; a click opens its status, controls and the
---- start of its answer. No box with none.
+--- Delegated rex-hub runs of this pane, newest first: the running ones and the
+--- latest past ones up to 5, each with its agent, task, mode and time; a click
+--- opens its status, controls and the start of its answer. → is a oneshot run,
+--- ⇄ an interactive one. No box with none.
 local function hub_box(out, state, cols, o)
 	local runs = o.hub_runs or {}
-	if #runs == 0 then
+	local function is_live(h)
+		return h.run.status == "running"
+	end
+	if not fresh(runs, is_live, function(h)
+		return h.run.finished or h.run.started or o.now
+	end, o.now) then
 		return
 	end
 	local running = 0
@@ -1697,7 +1789,7 @@ local function hub_box(out, state, cols, o)
 		end
 	end
 	section(out, cols, "Hub", { colour = lavender, title = "HUB · " .. running .. " running", right = #runs .. " total" }, function(n)
-		for i = #runs, math.max(1, #runs - 7), -1 do
+		for _, i in ipairs(latest_rows(runs, is_live)) do
 			local h = runs[i]
 			local r = h.run
 			local agent_c = (M.themes[r.agent] and M.themes[r.agent].accent) or lavender
@@ -1707,11 +1799,11 @@ local function hub_box(out, state, cols, o)
 				or r.status == "stopped" and (dim .. "■")
 				or ((math.floor(o.now) % 2 == 0 and bold or "") .. agent_c .. "●")
 			local took = r.started and M.clock((live and o.now or (r.finished or r.started)) - r.started) or ""
-			local tag = n >= 40 and ("  " .. dim .. (r.mode or "oneshot") .. reset) or ""
-			local head = mark .. reset .. " " .. agent_c .. "[" .. r.agent .. "]" .. reset .. " "
-			local room = n - M.width(head) - M.width(tag) - M.width(took) - 1
+			local mode = r.mode == "interactive" and "⇄" or "→"
+			local head = mark .. reset .. " " .. i .. ": " .. dim .. mode .. reset .. " " .. agent_c .. "[" .. r.agent .. "]" .. reset .. " "
+			local room = n - M.width(head) - M.width(took) - 1
 			local task = (r.task or "") ~= "" and M.mask(r.task):gsub("%s+", " ") or "interactive"
-			out[#out + 1] = pad(head .. M.clip(task, math.max(1, room)) .. tag, n - M.width(took) - 1) .. " " .. took
+			out[#out + 1] = pad(head .. M.clip(task, math.max(1, room)), n - M.width(took) - 1) .. " " .. took
 			out.actions[#out] = { kind = "hub_row", id = r.id }
 			if o.open_hub and o.open_hub[r.id] then
 				local float = r.layer_state == "closed" and "float closed"
@@ -1819,7 +1911,7 @@ local function receipt_box(out, state, cols, o)
 	if running then
 		title = theme.accent .. spin(o.clock or o.now) .. " turn " .. M.span(o.now - turn.at) .. reset
 	elseif turn.ms then
-		title = mint .. "✓" .. reset .. bold .. " last turn " .. M.span(turn.ms / 1000)
+		title = (turn.stopped and (dim .. "○") or (mint .. "✓")) .. reset .. bold .. " last turn " .. M.span(turn.ms / 1000)
 	else
 		title = "turns"
 	end
@@ -2104,7 +2196,7 @@ end
 --- Everything on the Session tab. opts: status (the status line's saved input),
 --- now, folded, focus, agents, gate (the family open), open_agents, show
 --- ("tests" or "failed"), rows (the tab's height, which the log fills),
---- processes (from M.processes).
+--- processes (from M.processes), plan (from plan.lua's view).
 --- `ticking` is true while a clock runs.
 local week_days = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
 local month_names = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
@@ -2126,6 +2218,7 @@ function M.info_lines(state, cols, opts)
 	main_box(out, state, cols, o)
 	advisor_box(out, state, cols, o)
 	gate_box(out, state, cols, o)
+	plan_box(out, state, cols, o)
 	agents_box(out, state, cols, o)
 	hub_box(out, state, cols, o)
 	processes_box(out, state, cols, o)
@@ -2554,6 +2647,28 @@ local function read_hub_runs(state)
 end
 M.read_hub_runs = read_hub_runs
 
+--- The plan on show, in `state.plan_view`.
+local function read_plan(state)
+	local plan = state.plan
+	if not plan then
+		state.plan_view = nil
+		return
+	end
+	local now = os.time()
+	state.plan_view = plans.view(plan, {
+		root = panel.root,
+		agents = state.agent_list,
+		live = function(a)
+			return M.agent_running(a, now)
+		end,
+		-- A task notice wakes Claude without a new turn.
+		working = (M.running(state) and (plan.last or 0) >= state.turn.at)
+			or (panel.sess and panel.sess.working and now - (plan.last or 0) <= plans.recent),
+		now = now,
+	})
+end
+M.read_plan = read_plan
+
 local function read_agents(state, sess, moved)
 	state.agents = state.agents or {}
 	local now = os.time()
@@ -2651,6 +2766,7 @@ local function gather_sig()
 		tostring(panel.sess and panel.sess.effort),
 		tostring(panel.sess and panel.sess.mode),
 		tostring(st.code_mode),
+		plans.signature(st.plan_view),
 		tostring(panel.sess and panel.sess.working),
 		tostring(panel.status and panel.status.window),
 		tostring(#(panel.processes or {})),
@@ -2740,6 +2856,7 @@ local function gather()
 		read_agents(state, sess, state.offset ~= prev_offset)
 		-- Read on every poll: run files change without the transcript.
 		read_hub_runs(state)
+		read_plan(state)
 		-- `ps` runs while the screen keeps drawing, so the list is swapped in
 		-- whole: a draw in between would otherwise find it empty.
 		if not (pid and next(state.tasks_bg) ~= nil) then
@@ -3031,6 +3148,7 @@ local function build(tab)
 			focus = panel.focus.Session,
 			agents = panel.state.agent_list,
 			hub_runs = panel.state.hub_list,
+			plan = panel.state.plan_view,
 			open_hub = panel.open_hub,
 			gate = panel.gate_open,
 			open_agents = panel.open_agents,
