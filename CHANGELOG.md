@@ -3,6 +3,20 @@
 Releases are tagged `vX.Y.Z` on GitHub. The skills keep their own versions,
 in each plugin's `plugin.json`.
 
+## v1.8.0 — 2026-12-03
+
+### rex-sidecar
+
+- The Session tab has a **PLAN** box: the plan that Claude runs with
+  `/rex-flow:exec` or `/planning:exec`, while it runs and for 10 minutes after.
+- **AGENTS** and **HUB** show every running row, and past ones up to 5 in all.
+  Each hides when nothing runs and nothing is from the last 24 hours.
+- **HUB** rows have numbers, and symbols for their mode: → oneshot,
+  ⇄ interactive.
+- A command Claude Code runs itself, such as `/reload-plugins`, no longer
+  starts a turn that never ends, and an interrupt ends its turn. A turn also
+  ends with Claude's final message, as many have no `turn_duration` record.
+
 ## v1.7.1 — 2026-11-30
 
 ### rex-sidecar
