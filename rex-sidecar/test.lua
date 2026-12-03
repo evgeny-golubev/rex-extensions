@@ -2896,6 +2896,150 @@ do
 	equal(opened.stdout, "open " .. tmp .. "/a.md\n", "leaf opens the document")
 	real.exec({ "rm", "-rf", tmp })
 end
+-- A command Claude Code runs itself starts no turn; an interrupt ends one.
+do
+	local s = P.new_state()
+	local function at(sec)
+		return string.format("2026-12-02T10:%02d:%02dZ", math.floor(sec / 60), sec % 60)
+	end
+	P.record(s, { type = "user", timestamp = at(0), message = { content = "Fix it" } })
+	P.record(s, { type = "system", subtype = "turn_duration", durationMs = 5000, timestamp = at(5) })
+	P.record(s, { type = "user", isMeta = true, timestamp = at(60), message = { content = "<local-command-caveat>Caveat</local-command-caveat>" } })
+	P.record(s, { type = "user", timestamp = at(60), message = { content = "<command-name>/reload-plugins</command-name>" } })
+	P.record(s, { type = "system", subtype = "local_command", timestamp = at(60), content = "<local-command-stdout>ok</local-command-stdout>" })
+	equal(P.running(s), false, "a local command starts no turn")
+	equal(s.turn.ms, 5000, "the last turn stays")
+	equal(#s.runs, 1, "no run for it")
+	P.record(s, { type = "user", timestamp = at(70), message = { content = "Go on" } })
+	equal(P.running(s), true, "the next prompt starts one")
+	P.record(s, { type = "user", timestamp = at(90), message = { content = { { type = "text", text = "[Request interrupted by user]" } } } })
+	equal(P.running(s), false, "an interrupt ends the turn")
+	equal(s.turn.ms, 20000, "at the interrupt")
+	equal(s.runs[2].ms, nil, "its run counts as stopped")
+	has(plain(P.info_lines(s, 60, { now = P.epoch(at(99)) })), "○ last turn", "and isn't marked done")
+end
+
+-- A turn ends with Claude's final message, with or without a turn_duration.
+do
+	local s = P.new_state()
+	local function at(sec)
+		return string.format("2026-12-02T21:18:%02dZ", sec)
+	end
+	local function say(sec, id, kind, reason)
+		P.record(s, { type = "assistant", timestamp = at(sec), message = { id = id, stop_reason = reason, content = { { type = kind, text = "x", id = "t" .. sec, name = "Read", input = {} } } } })
+	end
+	P.record(s, { type = "user", timestamp = at(0), message = { content = "Improve my notes" } })
+	say(4, "m1", "tool_use", "tool_use")
+	equal(P.running(s), true, "a tool call keeps the turn running")
+	say(8, "m2", "thinking", "end_turn")
+	say(16, "m2", "text", "end_turn")
+	P.record(s, { type = "system", subtype = "stop_hook_summary", timestamp = at(16) })
+	equal(P.running(s), false, "the final message ends it")
+	equal(s.turn.ms, 16000, "at its last record")
+	equal(s.runs[1].ms, 16000, "and its run")
+	say(50, "m3", "text", "end_turn")
+	equal(s.turn.ms, 16000, "a later message, woken by a notice, leaves it")
+	P.record(s, { type = "user", timestamp = at(51), message = { content = "Again" } })
+	say(55, "m4", "text", "end_turn")
+	P.record(s, { type = "system", subtype = "turn_duration", durationMs = 3500, timestamp = at(55) })
+	equal(s.turn.ms, 3500, "a recorded length wins")
+end
+
+-- AGENTS and HUB: every live row, and past ones up to 5 rows in all.
+do
+	local now = 10000
+	local function boxes(past, live)
+		local agents, runs = {}, {}
+		for i = 1, past + live do
+			local on = i > past
+			agents[i] = P.new_agent("a" .. i)
+			agents[i].description, agents[i].start, agents[i].last, agents[i].finished = "job", now - 100 + i, now - 50, not on
+			runs[i] = { run = { id = "h" .. i, agent = "agy", task = "job", status = on and "running" or "done", started = now - 100 + i, finished = now - 50 } }
+		end
+		local n = { agent = 0, hub_row = 0 }
+		for _, a in pairs(P.info_lines(P.new_state(), 60, { now = now, agents = agents, hub_runs = runs }).actions) do
+			if n[a.kind] then
+				n[a.kind] = n[a.kind] + 1
+			end
+		end
+		return n.agent .. "," .. n.hub_row
+	end
+	equal(boxes(9, 0), "5,5", "5 past rows")
+	equal(boxes(9, 2), "5,5", "2 live and 3 past rows")
+	equal(boxes(9, 7), "7,7", "more than 5 live: all of them, no past ones")
+	equal(boxes(2, 1), "3,3", "a short list whole")
+	now = now + 100000
+	local function old(finished, age)
+		local a = P.new_agent("a1")
+		a.start, a.last, a.finished = now - age, now - age, finished
+		local run = { id = "h1", agent = "agy", task = "job", status = finished and "done" or "running", started = now - age, finished = finished and now - age or nil }
+		return plain(P.info_lines(P.new_state(), 60, { now = now, agents = { a }, hub_runs = { { run = run } } }))
+	end
+	hasnt(old(true, 86401), "AGENTS", "no AGENTS box with only agents older than 24 hours")
+	hasnt(old(true, 86401), "HUB", "nor HUB")
+	has(old(true, 86400), "AGENTS", "a box within 24 hours")
+	has(old(true, 86400), "HUB", "and HUB")
+	has(old(false, 90000), "HUB · 1 running", "a running run keeps its box")
+end
+
+-- The PLAN box: a run found in the transcript, with its tasks from the file.
+do
+	local tmp = real.exec({ "mktemp", "-d" }).stdout:gsub("%s+$", "")
+	real.exec({ "mkdir", "-p", tmp .. "/docs/plans/completed" })
+	local file = tmp .. "/docs/plans/20261202-tabs.md"
+	local f = assert(io.open(file, "w"))
+	f:write("# Tabs\n\n### Task 1: Parser\n- [x] a\n#### Notes\n- [x] b\n\n### Task 2: Draw\n- [ ] a\n\n### Task 3b: Docs\n- [ ] a\n\n## Post\n- [ ] manual\n")
+	f:close()
+	local start = P.epoch("2026-12-02T10:00:00Z")
+	local function rec(sec, r)
+		r.timestamp, r.cwd = string.format("2026-12-02T10:%02d:%02dZ", math.floor(sec / 60), sec % 60), tmp
+		return r
+	end
+	local function state_with(args)
+		local s = P.new_state()
+		P.record(s, rec(0, { type = "user", message = { content = "Run it" } }))
+		P.record(s, rec(1, use("k1", "Skill", { skill = "rex-flow:exec", args = args })))
+		P.record(s, rec(2, use("k2", "Read", { file_path = file })))
+		return s
+	end
+	local function view(s, now, agents)
+		return P.plans.view(s.plan, { root = tmp, agents = agents, now = start + now, working = P.running(s), live = function(a)
+			return not a.finished
+		end })
+	end
+	local worker = { description = "Task 2: Draw", start = start + 10 }
+	local s = state_with("docs/plans/20261202-tabs.md")
+	local v = view(s, 20, { worker })
+	equal(v.done .. "/" .. v.total, "2/4", "checkboxes, without those after the tasks")
+	equal(v.tasks[1].state .. v.tasks[2].state .. v.tasks[3].state, "donerunningwaiting", "the tasks' states")
+	local shown = plain(P.info_lines(s, 60, { now = start + 20, plan = v }))
+	has(shown, "PLAN", "the Plan box")
+	has(shown, "● 2 Draw", "its running task")
+	equal(view(state_with(""), 20, {}).name, "20261202-tabs", "the path from a later call when the skill got none")
+	P.record(s, rec(30, { type = "assistant", message = { content = { { type = "text", text = "--- Review phase 2: Smells ---" } } } }))
+	equal(view(s, 40, {}).phase, "review 2: Smells", "the review phase")
+	P.record(s, rec(60, { type = "system", subtype = "turn_duration", durationMs = 60000 }))
+	equal(view(s, 70, {}).state, "paused", "nothing runs")
+	equal(view(s, 700, {}), nil, "a quiet plan goes after 10 minutes")
+	equal(view(s, 700, { worker }).state, "running", "unless a subagent runs")
+	P.record(s, rec(90, use("k3", "Bash", { command = "git mv docs/plans/20261202-tabs.md docs/plans/completed/" })))
+	P.record(s, rec(91, result("k3", "ok")))
+	os.rename(file, tmp .. "/docs/plans/completed/20261202-tabs.md")
+	equal(s.plan.done_at, start + 91, "the move ends the run")
+	equal(view(s, 100, {}).state, "done", "a moved plan is done")
+	equal(view(s, 800, { worker }), nil, "and goes after 10 minutes, whatever runs")
+	local other = P.new_state()
+	P.record(other, rec(0, use("k4", "Skill", { skill = "rex-flow:plan", args = "x.md" })))
+	equal(other.plan, nil, "other skills run no plan")
+	local long = {}
+	for i = 1, 12 do
+		long[i] = { id = tostring(i), title = "t", state = i <= 4 and "done" or i == 5 and "running" or "waiting" }
+	end
+	local rows, done, waiting = P.plans.shown(long)
+	equal(#rows .. "," .. done .. "," .. waiting, "7,4,1", "a long plan's rows")
+	real.exec({ "rm", "-rf", tmp })
+end
+
 -- The HUB box: delegated runs, newest first, apart from AGENTS.
 do
 	local now = 1000
@@ -2909,9 +3053,10 @@ do
 	has(shown, "HUB · 1 running", "the HUB box's running count")
 	has(shown, "2 total", "and its total")
 	equal(shown:find("[agy]", 1, true) < shown:find("[codex]", 1, true), true, "newest run first")
-	has(shown, "✓ [codex] Review auth", "a done run")
+	has(shown, "✓ 1: → [codex] Review auth", "a done oneshot run, numbered")
 	has(shown, "1:00", "its time")
-	has(shown, "interactive", "a run's mode")
+	has(shown, "● 2: ⇄ [agy]", "a running interactive run")
+	hasnt(shown, "oneshot", "no mode names")
 	has(shown, "TOKEN=•••", "a secret in a task is masked")
 	has(shown, "running · float minimized", "an open run's state")
 	has(shown, "[Open]  [Stop]", "an open run's float controls")
